@@ -26,20 +26,27 @@ const (
 
 // Provider 实现 OpenAI LLM 提供者
 type Provider struct {
-	apiKey          string
-	baseURL         string
-	model           string
-	httpClient      *http.Client
-	requestTimeout  time.Duration
-	streamIdle      time.Duration
-	headers         map[string]string
-	networkPolicy   *llm.NetworkPolicy
-	transport       *transport.Transport
-	responsesModels map[string]struct{}
+	apiKey              string
+	baseURL             string
+	model               string
+	httpClient          *http.Client
+	requestTimeout      time.Duration
+	streamIdle          time.Duration
+	headers             map[string]string
+	networkPolicy       *llm.NetworkPolicy
+	transport           *transport.Transport
+	responsesModels     map[string]struct{}
+	maxCompletionTokens bool
 }
 
 // Option 是 Provider 的配置选项
 type Option func(*Provider)
+
+// WithMaxCompletionTokens 为只接受新上限字段的 Chat Completions 接入选择序列化格式。
+// 不按显示名猜测上游行为，也不在收到错误后切换字段重发。
+func WithMaxCompletionTokens() Option {
+	return func(p *Provider) { p.maxCompletionTokens = true }
+}
 
 // WithBaseURL 设置 API 基础 URL
 func WithBaseURL(url string) Option {
@@ -434,7 +441,11 @@ func (p *Provider) buildRequestBody(req llm.CompletionRequest, stream bool) ([]b
 		payload["tool_choice"] = req.ToolChoice
 	}
 	if req.MaxTokens > 0 {
-		payload["max_tokens"] = req.MaxTokens
+		field := "max_tokens"
+		if p.maxCompletionTokens {
+			field = "max_completion_tokens"
+		}
+		payload[field] = req.MaxTokens
 	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
