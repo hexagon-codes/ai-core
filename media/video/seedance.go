@@ -191,28 +191,29 @@ func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, err
 		"content": p.content(req),
 	}
 	mergeExtra(body, req.Extra)
+	// 固定模型和素材不可被扩展字段覆盖。
+	body["model"], body["content"] = model, p.content(req)
 	if req.CallbackURL != "" {
 		body["callback_url"] = req.CallbackURL
 	}
-	if req.WithAudio {
+	if req.GenerateAudio != nil {
+		body["generate_audio"] = *req.GenerateAudio
+	} else if req.WithAudio {
 		body["generate_audio"] = true
 	}
-	output := map[string]any{}
-	if req.Size != "" {
-		output["resolution"] = req.Size
+	if req.Resolution != "" {
+		body["resolution"] = req.Resolution
+	} else if req.Size != "" {
+		body["resolution"] = req.Size
 	}
 	if req.Ratio != "" {
-		output["aspect_ratio"] = req.Ratio
+		body["ratio"] = req.Ratio
 	}
 	if req.Duration > 0 {
-		output["duration"] = req.Duration
-		output["duration_s"] = req.Duration
+		body["duration"] = req.Duration
 	}
 	if req.FPS > 0 {
-		output["fps"] = req.FPS
-	}
-	if len(output) > 0 {
-		body["output"] = output
+		body["fps"] = req.FPS
 	}
 	if req.Seed != 0 {
 		body["seed"] = req.Seed

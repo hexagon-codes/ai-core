@@ -135,6 +135,20 @@ func (s *Service) Generate(ctx context.Context, providerName string, req Request
 	return p.Generate(ctx, req)
 }
 
+// GenerateStrict 仅使用指定注册实例及其声明的模型，不查询其他实例或默认路由。
+func (s *Service) GenerateStrict(ctx context.Context, instance string, req Request) (*Result, error) {
+	p := s.providers[instance]
+	if instance == "" || p == nil || req.Model == "" {
+		return nil, fmt.Errorf("image: explicit provider instance and model required")
+	}
+	for _, model := range p.SupportedModels() {
+		if model == req.Model {
+			return s.Generate(ctx, instance, req)
+		}
+	}
+	return nil, fmt.Errorf("image: model is not supported by the selected instance")
+}
+
 func (s *Service) resolveProvider(name, model string) Provider {
 	if name != "" {
 		if p, ok := s.providers[name]; ok {

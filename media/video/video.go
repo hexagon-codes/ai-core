@@ -39,6 +39,8 @@ type Request struct {
 	EndImageURL    string         `json:"end_image_url,omitempty"`   // 尾帧图（部分模型支持）
 	Quality        string         `json:"quality,omitempty"`         // "speed" / "quality"（CogVideoX）
 	WithAudio      bool           `json:"with_audio,omitempty"`      // 是否生成音轨
+	GenerateAudio  *bool          `json:"generate_audio,omitempty"`  // 原生原声三态，指定时优先于旧 WithAudio
+	Resolution     string         `json:"resolution,omitempty"`      // 原生清晰度，如 720p / 1080p
 	Duration       int            `json:"duration,omitempty"`        // 时长秒（部分模型支持）
 	FPS            int            `json:"fps,omitempty"`             // 帧率
 	Size           string         `json:"size,omitempty"`            // 分辨率 1280x720
@@ -211,6 +213,21 @@ func (s *Service) Submit(ctx context.Context, providerName string, req Request) 
 		return "", err
 	}
 	return s.wrapTaskID(key, p, rawID), nil
+}
+
+// SubmitStrict 仅向指定注册实例和已声明支持的模型提交，缺失时不回退。
+// 实例中的规格组合仍由调用方的能力证据和对应协议校验。
+func (s *Service) SubmitStrict(ctx context.Context, instance string, req Request) (string, error) {
+	p := s.providers[instance]
+	if instance == "" || p == nil || req.Model == "" {
+		return "", fmt.Errorf("video: explicit provider instance and model required")
+	}
+	for _, model := range p.SupportedModels() {
+		if model == req.Model {
+			return s.Submit(ctx, instance, req)
+		}
+	}
+	return "", fmt.Errorf("video: model is not supported by the selected instance")
 }
 
 // Poll 查询任务状态。
