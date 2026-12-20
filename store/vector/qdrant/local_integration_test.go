@@ -57,6 +57,10 @@ func TestNamedQdrantLocalIntegration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	exists, err := s.Exists(ctx, []string{first, second, "9c659fe2-d939-42d1-81cf-1212d0db2375"})
+	if err != nil || !exists[first] || !exists[second] || exists["9c659fe2-d939-42d1-81cf-1212d0db2375"] {
+		t.Fatal("batch point existence failed", err)
+	}
 	got, err := s.Get(ctx, first)
 	if err != nil || got == nil || got.ID != first || len(got.Embedding) != 3 {
 		t.Fatal("named point get failed", err)
@@ -82,6 +86,10 @@ func TestNamedQdrantLocalIntegration(t *testing.T) {
 	}
 	if got, err = s.Get(ctx, first); err != nil || got != nil {
 		t.Fatal("deleted point remained", err)
+	}
+	exists, err = s.Exists(ctx, []string{first, second})
+	if err != nil || exists[first] || !exists[second] {
+		t.Fatal("batch existence did not preserve exact deletion", err)
 	}
 	wrong := *s
 	wrong.config = s.config
