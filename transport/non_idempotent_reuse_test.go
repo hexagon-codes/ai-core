@@ -10,6 +10,19 @@ import (
 )
 
 func TestNonIdempotentRetainsPoolWithoutReplayingAcceptedBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body []byte
+	}{
+		{"JSON body", []byte(`{"prompt":"test"}`)},
+		{"nil body", nil},
+		{"empty body", []byte{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkNonIdempotentReuse(t, tc.body) })
+	}
+}
+
+func checkNonIdempotentReuse(t *testing.T, body []byte) {
 	var submits atomic.Int32
 	var warmAddress string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +55,7 @@ func TestNonIdempotentRetainsPoolWithoutReplayingAcceptedBody(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	ctx := WithOperationSafety(context.Background(), OperationSafetyNonIdempotent)
-	_, err = Do(ctx, Request{URL: srv.URL + "/submit", Body: []byte(`{"prompt":"test"}`), Client: client,
+	_, err = Do(ctx, Request{URL: srv.URL + "/submit", Body: body, Client: client,
 		SetHeaders: func(r *http.Request) { r.Header.Set("Idempotency-Key", "one-attempt") }})
 	if err == nil || submits.Load() != 1 {
 		t.Fatalf("err=%v submissions=%d, want unknown result and one accepted body", err, submits.Load())

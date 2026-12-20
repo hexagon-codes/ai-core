@@ -272,6 +272,11 @@ func newHTTPRequest(ctx context.Context, cfg Request, method string) (*http.Requ
 	// 在一次 Do 内重放请求体。清除 NewRequest 自动推导的 GetBody。
 	if OperationSafetyFromContext(ctx) == OperationSafetyNonIdempotent {
 		httpReq.GetBody = nil
+		// nil/NoBody 仍会被标准库连同幂等头认定可回放。
+		// 保留空读取器，使空载荷操作也遵守相同的一次发送语义。
+		if httpReq.Body == nil || httpReq.Body == http.NoBody {
+			httpReq.Body = io.NopCloser(bytes.NewReader(nil))
+		}
 	}
 	if cfg.SetHeaders != nil {
 		cfg.SetHeaders(httpReq)
