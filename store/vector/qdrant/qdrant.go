@@ -57,6 +57,7 @@ var (
 	ErrResponseTooLarge = errors.New("qdrant: response exceeds configured limit")
 
 	collectionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
+	canonicalUUIDPattern  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	hostnamePattern       = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 )
 
@@ -84,6 +85,13 @@ type Config struct {
 
 	// Dimension 向量维度
 	Dimension int
+
+	// VectorName 指定命名向量，空值沿用匿名向量协议。
+	VectorName string
+
+	// PayloadIndexes 声明准入必需的载荷索引及数据类型。
+	// 已存在集合只核对，CreateCollection 新建集合时一并建立索引。
+	PayloadIndexes map[string]string
 
 	// APIKey API 密钥（可选，用于 Qdrant Cloud）
 	APIKey string
@@ -131,6 +139,8 @@ type PointIDStrategy string
 const (
 	// PointIDUUIDv8 is the safe default for new collections.
 	PointIDUUIDv8 PointIDStrategy = "sha256_uuid_v8"
+	// PointIDUUIDDirect 原样使用业务已分配的规范 UUID，保持持久映射一致。
+	PointIDUUIDDirect PointIDStrategy = "uuid_direct"
 	// PointIDLegacyHash31 exists only to let existing collections be read and
 	// reindexed during migration.
 	// Deprecated: deterministic collisions can overwrite unrelated documents.
@@ -175,6 +185,13 @@ func New(cfg Config) (*Store, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
 	}
+	if cfg.PayloadIndexes != nil {
+		indexes := make(map[string]string, len(cfg.PayloadIndexes))
+		for field, kind := range cfg.PayloadIndexes {
+			indexes[field] = kind
+		}
+		cfg.PayloadIndexes = indexes
+	}
 
 	scheme := "http"
 	if cfg.HTTPS {
@@ -199,6 +216,11 @@ func New(cfg Config) (*Store, error) {
 	// 自动创建集合
 	if cfg.CreateCollection {
 		if err := s.ensureCollection(context.Background()); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.VectorName != "" || len(cfg.PayloadIndexes) > 0 {
+		if err := s.ValidateCollection(context.Background()); err != nil {
 			return nil, err
 		}
 	}
@@ -235,7 +257,7 @@ func validateConfig(cfg Config) error {
 		return fmt.Errorf("%w: distance", ErrInvalidConfig)
 	}
 	switch cfg.PointIDStrategy {
-	case PointIDUUIDv8, PointIDLegacyHash31:
+	case PointIDUUIDv8, PointIDLegacyHash31, PointIDUUIDDirect:
 	default:
 		return fmt.Errorf("%w: point ID strategy", ErrInvalidConfig)
 	}
@@ -262,16 +284,23 @@ func (s *Store) ensureCollection(ctx context.Context) error {
 
 	// 创建集合
 	createReq := map[string]any{
-		"vectors": map[string]any{
-			"size":     s.config.Dimension,
-			"distance": string(s.config.Distance),
-			"on_disk":  s.config.OnDisk,
-		},
+		"vectors": s.collectionVectors(),
 	}
 
 	_, err = s.doRequest(ctx, "PUT", "/collections/"+s.config.Collection, createReq)
 	if err != nil {
 		return fmt.Errorf("failed to create collection: %w", err)
+	}
+	keys := make([]string, 0, len(s.config.PayloadIndexes))
+	for key := range s.config.PayloadIndexes {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		_, err = s.doRequest(ctx, "PUT", "/collections/"+s.config.Collection+"/index?wait=true", map[string]any{"field_name": key, "field_schema": s.config.PayloadIndexes[key]})
+		if err != nil {
+			return fmt.Errorf("failed to create payload index: %w", err)
+		}
 	}
 
 	return nil
@@ -294,9 +323,11 @@ func (s *Store) Add(ctx context.Context, docs []vector.Document) error {
 	points := make([]map[string]any, len(docs))
 	for i, doc := range docs {
 		payload := map[string]any{
-			"content":      doc.Content,
 			"created_at":   doc.CreatedAt.Format(time.RFC3339),
 			"_original_id": doc.ID, // 存储原始 ID 以便还原
+		}
+		if doc.Content != "" {
+			payload["content"] = doc.Content
 		}
 		// 合并元数据
 		for k, v := range doc.Metadata {
@@ -305,7 +336,7 @@ func (s *Store) Add(ctx context.Context, docs []vector.Document) error {
 
 		points[i] = map[string]any{
 			"id":      s.toPointID(doc.ID),
-			"vector":  doc.Embedding,
+			"vector":  s.pointVector(doc.Embedding),
 			"payload": payload,
 		}
 	}
@@ -344,7 +375,7 @@ func (s *Store) Search(ctx context.Context, query []float32, k int, opts ...vect
 	}
 
 	req := map[string]any{
-		"vector":       query,
+		"vector":       s.searchVector(query),
 		"limit":        k,
 		"with_payload": true,
 		"with_vector":  cfg.IncludeEmbedding,
@@ -400,7 +431,11 @@ func (s *Store) Search(ctx context.Context, query []float32, k int, opts ...vect
 		}
 
 		if cfg.IncludeEmbedding && point.Vector != nil {
-			doc.Embedding = point.Vector
+			embedding, err := s.readVector(point.Vector)
+			if err != nil {
+				return nil, err
+			}
+			doc.Embedding = embedding
 		}
 
 		docs[i] = doc
@@ -412,6 +447,9 @@ func (s *Store) Search(ctx context.Context, query []float32, k int, opts ...vect
 func (s *Store) validateDocument(doc vector.Document) error {
 	if strings.TrimSpace(doc.ID) == "" {
 		return fmt.Errorf("%w: ID must not be empty", ErrInvalidDocument)
+	}
+	if err := s.validatePointIdentity(doc.ID); err != nil {
+		return err
 	}
 	if len(doc.Embedding) != s.config.Dimension {
 		return fmt.Errorf("%w: vector dimension %d, want %d", ErrInvalidDocument, len(doc.Embedding), s.config.Dimension)
@@ -438,6 +476,9 @@ func isFiniteVector(values []float32) bool {
 
 // Get 根据 ID 获取文档
 func (s *Store) Get(ctx context.Context, id string) (*vector.Document, error) {
+	if err := s.validatePointIdentity(id); err != nil {
+		return nil, err
+	}
 	req := map[string]any{
 		"ids":          []any{s.toPointID(id)},
 		"with_payload": true,
@@ -459,9 +500,13 @@ func (s *Store) Get(ctx context.Context, id string) (*vector.Document, error) {
 	}
 
 	point := getResp.Result[0]
+	embedding, err := s.readVector(point.Vector)
+	if err != nil {
+		return nil, err
+	}
 	doc := &vector.Document{
 		ID:        id,
-		Embedding: point.Vector,
+		Embedding: embedding,
 	}
 
 	if point.Payload != nil {
@@ -493,6 +538,9 @@ func (s *Store) Delete(ctx context.Context, ids []string) error {
 
 	pointIDs := make([]any, len(ids))
 	for i, id := range ids {
+		if err := s.validatePointIdentity(id); err != nil {
+			return err
+		}
 		pointIDs[i] = s.toPointID(id)
 	}
 
@@ -596,6 +644,9 @@ func (s *Store) doRequest(ctx context.Context, method, path string, body any) ([
 
 // toPointID 将字符串 ID 转换为 Qdrant 支持的格式
 func (s *Store) toPointID(id string) any {
+	if s.config.PointIDStrategy == PointIDUUIDDirect {
+		return id
+	}
 	if s.config.PointIDStrategy == PointIDLegacyHash31 {
 		return legacyPointID(id)
 	}
@@ -609,6 +660,13 @@ func (s *Store) toPointID(id string) any {
 	digest[8] = (digest[8] & 0x3f) | 0x80 // RFC 4122/9562 variant
 	hexDigest := fmt.Sprintf("%x", digest[:16])
 	return hexDigest[:8] + "-" + hexDigest[8:12] + "-" + hexDigest[12:16] + "-" + hexDigest[16:20] + "-" + hexDigest[20:32]
+}
+
+func (s *Store) validatePointIdentity(id string) error {
+	if s.config.PointIDStrategy == PointIDUUIDDirect && !canonicalUUIDPattern.MatchString(id) {
+		return fmt.Errorf("%w: canonical UUID required by direct point strategy", ErrInvalidDocument)
+	}
+	return nil
 }
 
 func legacyPointID(id string) uint64 {
@@ -678,10 +736,10 @@ type searchResponse struct {
 }
 
 type searchPoint struct {
-	ID      any            `json:"id"`
-	Score   float32        `json:"score"`
-	Payload map[string]any `json:"payload"`
-	Vector  []float32      `json:"vector"`
+	ID      any             `json:"id"`
+	Score   float32         `json:"score"`
+	Payload map[string]any  `json:"payload"`
+	Vector  json.RawMessage `json:"vector"`
 }
 
 type getResponse struct {
@@ -689,9 +747,9 @@ type getResponse struct {
 }
 
 type getPoint struct {
-	ID      any            `json:"id"`
-	Payload map[string]any `json:"payload"`
-	Vector  []float32      `json:"vector"`
+	ID      any             `json:"id"`
+	Payload map[string]any  `json:"payload"`
+	Vector  json.RawMessage `json:"vector"`
 }
 
 type collectionResponse struct {

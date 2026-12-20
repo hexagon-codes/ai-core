@@ -33,6 +33,21 @@ func WithDimension(dim int) Option {
 	}
 }
 
+// WithVectorName 选择命名向量，空值使用既有匿名向量。
+func WithVectorName(name string) Option {
+	return func(c *Config) { c.VectorName = name }
+}
+
+// WithPayloadIndexes 声明集合准入需要的载荷索引。
+func WithPayloadIndexes(indexes map[string]string) Option {
+	return func(c *Config) {
+		c.PayloadIndexes = make(map[string]string, len(indexes))
+		for field, kind := range indexes {
+			c.PayloadIndexes[field] = kind
+		}
+	}
+}
+
 // WithAPIKey 设置 API 密钥
 func WithAPIKey(key string) Option {
 	return func(c *Config) {

@@ -274,9 +274,13 @@ func (s *Store) Scroll(ctx context.Context, batchSize int, fn func(docs []vector
 		// 转换文档
 		docs := make([]vector.Document, len(scrollResp.Result.Points))
 		for i, point := range scrollResp.Result.Points {
+			embedding, err := s.readVector(point.Vector)
+			if err != nil {
+				return err
+			}
 			doc := vector.Document{
 				ID:        s.fromPointID(point.ID, point.Payload),
-				Embedding: point.Vector,
+				Embedding: embedding,
 			}
 
 			if point.Payload != nil {
@@ -315,7 +319,7 @@ type scrollResponse struct {
 }
 
 type scrollPoint struct {
-	ID      any            `json:"id"`
-	Payload map[string]any `json:"payload"`
-	Vector  []float32      `json:"vector"`
+	ID      any             `json:"id"`
+	Payload map[string]any  `json:"payload"`
+	Vector  json.RawMessage `json:"vector"`
 }
