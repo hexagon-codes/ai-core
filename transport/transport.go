@@ -140,7 +140,7 @@ func Do(ctx context.Context, cfg Request) (*http.Response, error) {
 		}
 	}
 	beforeSendHook := beforeSendHookForAction(ctx, cfg.Action)
-	if beforeSendHook != nil {
+	if beforeSendHook != nil || OperationSafetyFromContext(ctx) == OperationSafetyNonIdempotent {
 		// http.Client follows 307/308 with the original method and GetBody,
 		// which could turn one durable authorization hook into multiple
 		// physical POSTs. Use a shallow client copy and expose the first redirect
@@ -267,6 +267,11 @@ func newHTTPRequest(ctx context.Context, cfg Request, method string) (*http.Requ
 		httpReq.GetBody = func() (io.ReadCloser, error) {
 			return io.NopCloser(bytes.NewReader(cfg.Body)), nil
 		}
+	}
+	// 显式非幂等操作不能让标准 Transport 因复用连接故障和幂等头
+	// 在一次 Do 内重放请求体。清除 NewRequest 自动推导的 GetBody。
+	if OperationSafetyFromContext(ctx) == OperationSafetyNonIdempotent {
+		httpReq.GetBody = nil
 	}
 	if cfg.SetHeaders != nil {
 		cfg.SetHeaders(httpReq)
