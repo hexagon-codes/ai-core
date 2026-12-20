@@ -1,6 +1,7 @@
 package video
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -178,6 +179,15 @@ func (p *seedanceProvider) Capabilities() []catalog.Capability {
 	return rows
 }
 
+// 数值任务号是标识符，不能先转为浮点数。保留原始数字，兼容嵌套响应和字符串任务号。
+type seedanceResponse map[string]any
+
+func (r *seedanceResponse) UnmarshalJSON(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode((*map[string]any)(r))
+}
+
 func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, error) {
 	if p.apiKey == "" {
 		return "", fmt.Errorf("%s: 未配置 API Key", p.name)
@@ -247,7 +257,7 @@ func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, err
 	}
 	defer resp.Body.Close()
 
-	var parsed map[string]any
+	var parsed seedanceResponse
 	if err := decodeVideoJSON(resp.Body, &parsed); err != nil {
 		return "", fmt.Errorf("%s: decode submit response: %w", p.name, err)
 	}
@@ -286,7 +296,7 @@ func (p *seedanceProvider) Poll(ctx context.Context, taskID string) (TaskStatus,
 	if len(body) > 4<<20 {
 		return TaskStatus{}, fmt.Errorf("%s: poll response exceeds %d bytes", p.name, 4<<20)
 	}
-	var parsed map[string]any
+	var parsed seedanceResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return TaskStatus{}, fmt.Errorf("%s: decode poll response: %w", p.name, err)
 	}

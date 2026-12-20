@@ -11,6 +11,30 @@ import (
 	"github.com/hexagon-codes/ai-core/media"
 )
 
+func TestSeedanceExactIntegerReference(t *testing.T) {
+	const original = "9007199254740993"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"data":{"task_id":9007199254740993}}`))
+			return
+		}
+		if r.URL.Path != "/contents/generations/tasks/"+original {
+			t.Error("query changed the task id")
+		}
+		_, _ = w.Write([]byte(`{"id":9007199254740993,"status":"running"}`))
+	}))
+	defer server.Close()
+	provider := NewSeedanceCN("test", SeedanceWithBaseURL(server.URL))
+	id, err := provider.Submit(context.Background(), Request{Prompt: "station"})
+	if err != nil || id != original {
+		t.Fatalf("incorrect id %q: %v", id, err)
+	}
+	state, err := provider.Poll(context.Background(), id)
+	if err != nil || state.RequestID != original {
+		t.Fatalf("incorrect receipt %q: %v", state.RequestID, err)
+	}
+}
+
 func TestSeedanceGlobalSubmitPoll(t *testing.T) {
 	var gotSubmitPath, gotPollPath, gotModel, gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
