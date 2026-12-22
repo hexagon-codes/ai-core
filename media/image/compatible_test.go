@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
@@ -82,5 +83,21 @@ func TestOpenAICompatibleImageNetworkPolicyBlocksPrivateBaseURL(t *testing.T) {
 				t.Fatalf("expected ErrNetworkPolicy, got %v", err)
 			}
 		})
+	}
+}
+
+// 单实例延长不应改变其他通道，非正值不得关闭现有时限。
+func TestOpenAICompatTimeoutPerInstance(t *testing.T) {
+	makeProvider := func(opts ...OpenAICompatOption) *openAICompatProvider {
+		return NewOpenAICompatibleWithOptions("demo", "unused", "http://localhost/v1", []string{"image"}, opts...).(*openAICompatProvider)
+	}
+	extended := makeProvider(OpenAICompatWithTimeout(4 * time.Minute))
+	if extended.timeout != 4*time.Minute {
+		t.Fatal("custom timeout not applied")
+	}
+	for _, p := range []*openAICompatProvider{makeProvider(), makeProvider(OpenAICompatWithTimeout(0)), makeProvider(OpenAICompatWithTimeout(-time.Second))} {
+		if p.timeout != 2*time.Minute {
+			t.Fatal("default timeout changed")
+		}
 	}
 }

@@ -127,6 +127,15 @@ func OpenAICompatWithHTTPClient(client *http.Client) OpenAICompatOption {
 	}
 }
 
+// OpenAICompatWithTimeout 设置单次生成的超时。非正值保留默认值，调用方的更短截止时间仍然生效。
+func OpenAICompatWithTimeout(timeout time.Duration) OpenAICompatOption {
+	return func(p *openAICompatProvider) {
+		if timeout > 0 {
+			p.timeout = timeout
+		}
+	}
+}
+
 // OpenAICompatWithNetworkPolicy 设置上游网络出口约束。
 func OpenAICompatWithNetworkPolicy(policy llm.NetworkPolicy) OpenAICompatOption {
 	return func(p *openAICompatProvider) {
