@@ -361,7 +361,14 @@ func doJSONWithDecodeRetry[T any](ctx context.Context, p *Provider, action, path
 		requestID := llm.RequestIDFromHeader(resp.Header)
 
 		var result T
-		decodeErr := json.NewDecoder(resp.Body).Decode(&result)
+		decoder := json.NewDecoder(resp.Body)
+		decodeErr := decoder.Decode(&result)
+		if decodeErr == nil {
+			// 非流式响应只能有一个完整值。尾部有任何非空白内容都不能采信首段。
+			if _, endErr := decoder.Token(); endErr != io.EOF {
+				decodeErr = errors.New("openai: expected end of response after a single JSON value")
+			}
+		}
 		if closeErr := resp.Body.Close(); decodeErr == nil && closeErr != nil {
 			decodeErr = closeErr
 		}
