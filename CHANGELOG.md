@@ -29,6 +29,7 @@
 - Router 自动模型映射不再覆盖显式绑定，最低成本选择与预算约束区分未核定价格和明确免费。
 - OpenAI 原生图片请求通过 `safety_identifier` 传递 `UserID`，媒体适配器与传输测试完整关闭响应体。
 - `golang.org/x/net` 从 `v0.62.0` 升至 `v0.64.0`，`google.golang.org/grpc` 从 `v1.82.1` 升至 `v1.83.1`，同步必要的传递依赖，修复 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) 和 [GO-2026-6348](https://pkg.go.dev/vuln/GO-2026-6348) 对应的依赖问题。
+- OpenTelemetry 的核心、metric 与 trace 依赖同步至 `v1.47.0`，修复 [GO-2026-6974](https://pkg.go.dev/vuln/GO-2026-6974) 对应的可达属性截断问题。
 
 ## v0.3.0（2026-11-02）
 
