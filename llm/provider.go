@@ -186,7 +186,7 @@ type ResponseFormat struct {
 	// Type 格式类型
 	//   - "text": 普通文本输出（默认）
 	//   - "json_object": JSON 对象输出
-	//   - "json_schema": 带 Schema 约束的 JSON 输出（仅 OpenAI GPT-4o+ 支持）
+	//   - "json_schema": 带 Schema 约束的 JSON 输出（需使用支持该约束的协议和型号）
 	Type string `json:"type"`
 
 	// JSONSchema 结构化输出的 JSON Schema 定义
@@ -243,6 +243,32 @@ type CompletionResponse struct {
 	ProviderContinuation *ProviderContinuation `json:"-"`
 	// UsageReceipt 保留上游实际报告的用量；nil 表示未提供，不能解释为零消耗。
 	UsageReceipt *Usage `json:"-"`
+	// UsageIncomplete 表示分项缺失或相互冲突，不能当作完整用量核算。
+	UsageIncomplete bool `json:"-"`
+}
+
+// SetTokenUsage 保留输入和输出是否实际报告。只有两个分项都存在才可确认成本。
+// 不上报总数的协议按分项求和，缓存读写另记，不用总数反推任一缺失项。
+func (r *CompletionResponse) SetTokenUsage(input, output, total *int) {
+	u := Usage{CacheCreationTokens: r.Usage.CacheCreationTokens, CacheReadTokens: r.Usage.CacheReadTokens}
+	if input != nil {
+		u.PromptTokens = *input
+	}
+	if output != nil {
+		u.CompletionTokens = *output
+	}
+	sum := u.PromptTokens + u.CompletionTokens
+	if total != nil {
+		u.TotalTokens = *total
+	} else if input != nil && output != nil {
+		u.TotalTokens = sum
+	}
+	r.Usage = u
+	r.UsageIncomplete = input == nil || output == nil || total != nil && *total != sum
+	r.UsageReceipt = UsageReceiptFromUsage(u)
+	if r.UsageReceipt == nil && (input != nil || output != nil || total != nil) {
+		r.UsageReceipt = &u
+	}
 }
 
 // UsageReceiptFromUsage 在任一用量字段非零时返回防御性副本，供 Provider

@@ -9,8 +9,8 @@ func TestParseResponse_CacheTokens(t *testing.T) {
 	p := New("test")
 
 	resp := &anthropicResponse{ID: "msg_1", Model: "claude-test"}
-	resp.Usage.InputTokens = 100
-	resp.Usage.OutputTokens = 50
+	resp.Usage.InputTokens = new(100)
+	resp.Usage.OutputTokens = new(50)
 	resp.Usage.CacheCreationInputTokens = 20
 	resp.Usage.CacheReadInputTokens = 30
 
@@ -40,8 +40,8 @@ func TestParseResponse_NoCacheTokens(t *testing.T) {
 	p := New("test")
 
 	resp := &anthropicResponse{ID: "msg_2", Model: "claude-test"}
-	resp.Usage.InputTokens = 80
-	resp.Usage.OutputTokens = 40
+	resp.Usage.InputTokens = new(80)
+	resp.Usage.OutputTokens = new(40)
 
 	got := p.parseResponse(resp, "")
 

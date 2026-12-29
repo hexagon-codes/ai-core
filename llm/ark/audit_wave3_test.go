@@ -435,29 +435,29 @@ func TestComplete_RequestFieldsOmission(t *testing.T) {
 	}
 }
 
-// TestComplete_ResponseFormatJSONSchemaIgnored 验证 json_schema 类型不被透传。
-//
-// buildRequestBody 仅在 Type == "json_object" 时设置 response_format，
-// json_schema 类型应被忽略（豆包不支持）。这是状态一致性测试。
-func TestComplete_ResponseFormatJSONSchemaIgnored(t *testing.T) {
-	var reqBody map[string]any
+// 结构化输出不可降级为无约束的文本请求。
+func TestComplete_ResponseFormatJSONSchema(t *testing.T) {
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&reqBody)
+		calls++
+		var req struct {
+			Format *llm.ResponseFormat `json:"response_format"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Format == nil || req.Format.Type != "json_schema" || req.Format.JSONSchema == nil || req.Format.JSONSchema.Name != "result" || !req.Format.JSONSchema.Strict || req.Format.JSONSchema.Schema == nil {
+			t.Error("结构化约束丢失")
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"x","choices":[{"message":{"content":"ok"}}]}`))
+		_, _ = w.Write([]byte(`{"id":"x","choices":[{"message":{"content":"{}"}}]}`))
 	}))
 	defer srv.Close()
-
 	p := New("k", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()))
-	_, err := p.Complete(context.Background(), llm.CompletionRequest{
-		Messages:       []llm.Message{llm.UserMessage("a")},
-		ResponseFormat: &llm.ResponseFormat{Type: "json_schema"},
-	})
-	if err != nil {
-		t.Fatalf("Complete 错误: %v", err)
+	req := llm.CompletionRequest{Messages: []llm.Message{llm.UserMessage("a")}, ResponseFormat: &llm.ResponseFormat{Type: "json_schema"}}
+	if _, err := p.Complete(t.Context(), req); err == nil || calls != 0 {
+		t.Fatal("缺少约束仍发送", calls, err)
 	}
-	if _, ok := reqBody["response_format"]; ok {
-		t.Errorf("json_schema 类型不应透传 response_format, 实际存在: %v", reqBody["response_format"])
+	req.ResponseFormat.JSONSchema = &llm.ResponseFormatJSONSchema{Name: "result", Strict: true, Schema: &llm.Schema{Type: "object"}}
+	if _, err := p.Complete(t.Context(), req); err != nil || calls != 1 {
+		t.Fatal("有效约束未按原样发送", calls, err)
 	}
 }
 

@@ -113,11 +113,14 @@ func (p *Provider) Complete(ctx context.Context, req llm.CompletionRequest) (*ll
 	defer resp.Body.Close()
 
 	var result geminiResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := llm.DecodeResponseDocument(resp.Body, &result); err != nil {
 		return nil, err
 	}
 
 	parsed := p.parseResponse(&result, req.Model)
+	if req.ResponseFormat != nil && req.ResponseFormat.Type == "json_schema" {
+		parsed.Model = result.ModelVersion
+	}
 	parsed.RequestID = llm.RequestIDFromHeader(resp.Header)
 	return parsed, nil
 }
@@ -472,7 +475,9 @@ type geminiFunctionResponse struct {
 
 // Gemini API 响应结构
 type geminiResponse struct {
-	Candidates []struct {
+	ModelVersion string `json:"modelVersion"`
+	ResponseID   string `json:"responseId"`
+	Candidates   []struct {
 		Content struct {
 			Parts []geminiPart `json:"parts"`
 			Role  string       `json:"role"`
@@ -484,9 +489,9 @@ type geminiResponse struct {
 		} `json:"safetyRatings"`
 	} `json:"candidates"`
 	UsageMetadata struct {
-		PromptTokenCount     int `json:"promptTokenCount"`
-		CandidatesTokenCount int `json:"candidatesTokenCount"`
-		TotalTokenCount      int `json:"totalTokenCount"`
+		PromptTokenCount     *int `json:"promptTokenCount"`
+		CandidatesTokenCount *int `json:"candidatesTokenCount"`
+		TotalTokenCount      *int `json:"totalTokenCount"`
 	} `json:"usageMetadata"`
 }
 
@@ -499,13 +504,14 @@ func (p *Provider) parseResponse(resp *geminiResponse, model string) *llm.Comple
 		ID:      "gemini-" + idgen.NanoID(),
 		Model:   model,
 		Created: time.Now().Unix(),
-		Usage: llm.Usage{
-			PromptTokens:     resp.UsageMetadata.PromptTokenCount,
-			CompletionTokens: resp.UsageMetadata.CandidatesTokenCount,
-			TotalTokens:      resp.UsageMetadata.TotalTokenCount,
-		},
 	}
-	result.UsageReceipt = llm.UsageReceiptFromUsage(result.Usage)
+	if resp.ModelVersion != "" {
+		result.Model = resp.ModelVersion
+	}
+	if resp.ResponseID != "" {
+		result.ID = resp.ResponseID
+	}
+	result.SetTokenUsage(resp.UsageMetadata.PromptTokenCount, resp.UsageMetadata.CandidatesTokenCount, resp.UsageMetadata.TotalTokenCount)
 
 	if len(resp.Candidates) > 0 {
 		candidate := resp.Candidates[0]
@@ -568,7 +574,7 @@ func (p *Provider) EmbedWithModel(ctx context.Context, model string, texts []str
 			Values []float32 `json:"values"`
 		} `json:"embeddings"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := llm.DecodeResponseDocument(resp.Body, &result); err != nil {
 		return nil, err
 	}
 

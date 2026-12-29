@@ -149,7 +149,7 @@ func (p *Provider) Complete(ctx context.Context, req llm.CompletionRequest) (*ll
 	defer resp.Body.Close()
 
 	var result anthropicResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := llm.DecodeResponseDocument(resp.Body, &result); err != nil {
 		return nil, err
 	}
 
@@ -541,12 +541,12 @@ type anthropicResponse struct {
 	StopReason   string             `json:"stop_reason"`
 	StopSequence string             `json:"stop_sequence"`
 	Usage        struct {
-		InputTokens int `json:"input_tokens"`
+		InputTokens *int `json:"input_tokens"`
 		// CacheCreationInputTokens 写入提示词缓存所消耗的输入 Token
 		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 		// CacheReadInputTokens 命中提示词缓存、从缓存读取的输入 Token
-		CacheReadInputTokens int `json:"cache_read_input_tokens"`
-		OutputTokens         int `json:"output_tokens"`
+		CacheReadInputTokens int  `json:"cache_read_input_tokens"`
+		OutputTokens         *int `json:"output_tokens"`
 	} `json:"usage"`
 }
 
@@ -729,16 +729,9 @@ func (p *Provider) parseResponse(resp *anthropicResponse, model string) *llm.Com
 		ID:           resp.ID,
 		Model:        resp.Model,
 		FinishReason: resp.StopReason,
-		Usage: llm.Usage{
-			PromptTokens:     resp.Usage.InputTokens,
-			CompletionTokens: resp.Usage.OutputTokens,
-			// TotalTokens 保持"非缓存输入+输出"语义不变，缓存维度独立记录
-			TotalTokens:         resp.Usage.InputTokens + resp.Usage.OutputTokens,
-			CacheCreationTokens: resp.Usage.CacheCreationInputTokens,
-			CacheReadTokens:     resp.Usage.CacheReadInputTokens,
-		},
+		Usage:        llm.Usage{CacheCreationTokens: resp.Usage.CacheCreationInputTokens, CacheReadTokens: resp.Usage.CacheReadInputTokens},
 	}
-	result.UsageReceipt = llm.UsageReceiptFromUsage(result.Usage)
+	result.SetTokenUsage(resp.Usage.InputTokens, resp.Usage.OutputTokens, nil)
 
 	// 处理内容
 	for _, content := range resp.Content {

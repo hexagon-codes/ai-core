@@ -48,6 +48,9 @@ func WithMaxCompletionTokens() Option {
 	return func(p *Provider) { p.maxCompletionTokens = true }
 }
 
+// WithAnonymousAccess 仅供明确配置的匿名兼容端点使用，不继承进程默认凭据。
+func WithAnonymousAccess() Option { return func(p *Provider) { p.apiKey = "" } }
+
 // WithBaseURL 设置 API 基础 URL
 func WithBaseURL(url string) Option {
 	return func(p *Provider) {
@@ -310,7 +313,9 @@ func (p *Provider) countTokens(ctx context.Context, messages []llm.Message) (int
 // setHeaders 设置请求头
 func (p *Provider) setHeaders(req *http.Request) {
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	if p.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	}
 }
 
 func (p *Provider) doRequest(ctx context.Context, action, path string, body []byte) (*http.Response, error) {
@@ -687,6 +692,7 @@ type openAIResponse struct {
 }
 
 type openAIUsage struct {
+	incomplete       bool
 	reported         bool
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
@@ -710,6 +716,7 @@ func (u *openAIUsage) UnmarshalJSON(data []byte) error {
 	u.CompletionTokensDetails.ReasoningTokens = fields.CompletionDetails.Reasoning
 	if v := fields.Receipt(); v != nil {
 		u.reported = true
+		u.incomplete = fields.Prompt == nil || fields.Completion == nil || fields.Total != nil && *fields.Total != v.PromptTokens+v.CompletionTokens
 		u.PromptTokens, u.CompletionTokens, u.TotalTokens = v.PromptTokens, v.CompletionTokens, v.TotalTokens
 		u.PromptTokensDetails.CachedTokens = v.CacheReadTokens
 	}
@@ -766,9 +773,10 @@ func (p *openAIReasoningStreamParser) IsDone(data []byte) bool {
 // parseResponse 解析响应
 func (p *Provider) parseResponse(resp *openAIResponse) *llm.CompletionResponse {
 	result := &llm.CompletionResponse{
-		ID:      resp.ID,
-		Model:   resp.Model,
-		Created: resp.Created,
+		UsageIncomplete: resp.Usage.incomplete,
+		ID:              resp.ID,
+		Model:           resp.Model,
+		Created:         resp.Created,
 		Usage: llm.Usage{
 			PromptTokens:     resp.Usage.PromptTokens,
 			CompletionTokens: resp.Usage.CompletionTokens,

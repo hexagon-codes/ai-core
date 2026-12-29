@@ -481,6 +481,13 @@ func (r *SmartRouter) GetProfile(modelID string) *ModelProfile {
 // Route 智能路由
 // 根据请求内容和路由上下文选择最优模型
 func (r *SmartRouter) Route(ctx context.Context, req llm.CompletionRequest, routingCtx *RoutingContext) (*RoutingDecision, error) {
+	if req.MaxTokens < 0 {
+		return nil, fmt.Errorf("router: invalid output token limit")
+	}
+	if routingCtx != nil && (math.IsNaN(routingCtx.Constraints.MaxCostPerRequest) || math.IsInf(routingCtx.Constraints.MaxCostPerRequest, 0) || routingCtx.Constraints.MaxCostPerRequest < 0) {
+		return nil, fmt.Errorf("router: invalid cost limit")
+	}
+
 	// 如果没有提供路由上下文，尝试自动分类
 	if routingCtx == nil {
 		routingCtx = r.autoClassifyRequest(ctx, req)
@@ -777,7 +784,8 @@ func (r *SmartRouter) meetsHardConstraints(c candidate, ctx *RoutingContext, req
 	if ctx == nil {
 		return true
 	}
-	if ctx.Constraints.MaxCostPerRequest > 0 && (!c.modelInfo.PricingKnown || r.estimateCost(c, req) > ctx.Constraints.MaxCostPerRequest) {
+	// 成本硬约束只接受可以传给上游的正数输出上限，不能用猜测的默认值放行。
+	if req.MaxTokens < 0 || ctx.Constraints.MaxCostPerRequest > 0 && (req.MaxTokens == 0 || !c.modelInfo.PricingKnown || r.estimateCost(c, req) > ctx.Constraints.MaxCostPerRequest) {
 		return false
 	}
 	if ctx.Constraints.MaxInputTokens > 0 || c.modelInfo.MaxTokens > 0 {
@@ -1134,10 +1142,10 @@ func (r *SmartRouter) recordRouting(decision *RoutingDecision, ctx *RoutingConte
 	priced := false
 	if resp != nil && info.PricingKnown {
 		usage := resp.UsageReceipt
-		if usage == nil && (resp.Usage.PromptTokens > 0 || resp.Usage.CompletionTokens > 0) {
+		if usage == nil && resp.Usage.PromptTokens > 0 && resp.Usage.CompletionTokens > 0 {
 			usage = &resp.Usage
 		}
-		if usage != nil && usage.PromptTokens >= 0 && usage.CompletionTokens >= 0 {
+		if usage != nil && !resp.UsageIncomplete && usage.PromptTokens >= 0 && usage.CompletionTokens >= 0 && (usage.TotalTokens == 0 || usage.TotalTokens == usage.PromptTokens+usage.CompletionTokens) {
 			actualCost = (float64(usage.PromptTokens)*info.InputCost + float64(usage.CompletionTokens)*info.OutputCost) / 1000000
 			priced = true
 		} else if info.InputCost == 0 && info.OutputCost == 0 {

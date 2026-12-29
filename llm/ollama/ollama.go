@@ -52,6 +52,8 @@ const (
 
 // Provider 实现 Ollama LLM 提供者
 type Provider struct {
+	headers   map[string]string
+	apiKey    string
 	baseURL   string
 	model     string
 	keepAlive string // 请求级模型驻留时长（空串=不下发，回落 Ollama 服务端默认）
@@ -78,6 +80,19 @@ type Provider struct {
 
 // Option 是 Provider 的配置选项
 type Option func(*Provider)
+
+// WithAPIKey 将明确配置的服务凭据用于模型请求，不经自定义请求头过滤。
+func WithAPIKey(key string) Option { return func(p *Provider) { p.apiKey = key } }
+
+// WithHeaders 设置当前接入的请求头，供有鉴权的自部署或远端模型服务使用。
+func WithHeaders(headers map[string]string) Option {
+	return func(p *Provider) {
+		p.headers = make(map[string]string, len(headers))
+		for k, v := range headers {
+			p.headers[k] = v
+		}
+	}
+}
 
 // WithBaseURL 设置 API 基础 URL
 func WithBaseURL(url string) Option {
@@ -243,7 +258,7 @@ func (p *Provider) Complete(ctx context.Context, req llm.CompletionRequest) (*ll
 	defer resp.Body.Close()
 
 	var result ollamaResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := llm.DecodeResponseDocument(resp.Body, &result); err != nil {
 		reservation.finish(false)
 		return nil, err
 	}
@@ -446,7 +461,7 @@ func (p *Provider) fetchLocalModels(ctx context.Context) ([]llm.ModelInfo, error
 		} `json:"models"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := llm.DecodeResponseDocument(resp.Body, &result); err != nil {
 		return nil, err
 	}
 
@@ -1315,9 +1330,9 @@ type ollamaResponse struct {
 	DoneReason         string `json:"done_reason"`
 	TotalDuration      int    `json:"total_duration"`
 	LoadDuration       int    `json:"load_duration"`
-	PromptEvalCount    int    `json:"prompt_eval_count"`
+	PromptEvalCount    *int   `json:"prompt_eval_count"`
 	PromptEvalDuration int    `json:"prompt_eval_duration"`
-	EvalCount          int    `json:"eval_count"`
+	EvalCount          *int   `json:"eval_count"`
 	EvalDuration       int    `json:"eval_duration"`
 }
 
@@ -1327,13 +1342,8 @@ func (p *Provider) parseResponse(resp *ollamaResponse, model string) *llm.Comple
 		ID:      resp.CreatedAt,
 		Model:   model,
 		Content: resp.Message.Content,
-		Usage: llm.Usage{
-			PromptTokens:     resp.PromptEvalCount,
-			CompletionTokens: resp.EvalCount,
-			TotalTokens:      resp.PromptEvalCount + resp.EvalCount,
-		},
 	}
-	result.UsageReceipt = llm.UsageReceiptFromUsage(result.Usage)
+	result.SetTokenUsage(resp.PromptEvalCount, resp.EvalCount, nil)
 
 	if resp.Done {
 		result.FinishReason = "stop"
@@ -1414,11 +1424,9 @@ func (p *ollamaStreamParser) Parse(data []byte) (*streamx.Chunk, error) {
 		if chunk.FinishReason == "" {
 			chunk.FinishReason = "stop"
 		}
-		chunk.Usage = &streamx.Usage{
-			PromptTokens:     resp.PromptEvalCount,
-			CompletionTokens: resp.EvalCount,
-			TotalTokens:      resp.PromptEvalCount + resp.EvalCount,
-		}
+		var result llm.CompletionResponse
+		result.SetTokenUsage(resp.PromptEvalCount, resp.EvalCount, nil)
+		chunk.Usage = result.UsageReceipt
 	}
 	for i, tc := range resp.Message.ToolCalls {
 		args, err := json.Marshal(tc.Function.Arguments)
@@ -1517,9 +1525,13 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 	if isChat {
 		cfg.Retry = transport.RetryPolicy{MaxAttempts: 1}
 	}
-	if body != nil {
-		cfg.SetHeaders = func(r *http.Request) {
+	cfg.Headers = p.headers
+	cfg.SetHeaders = func(r *http.Request) {
+		if body != nil {
 			r.Header.Set("Content-Type", "application/json")
+		}
+		if p.apiKey != "" {
+			r.Header.Set("Authorization", "Bearer "+p.apiKey)
 		}
 	}
 	if stream {

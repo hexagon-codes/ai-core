@@ -4,6 +4,7 @@ package qwen
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"time"
@@ -117,7 +118,7 @@ func (p *Provider) Complete(ctx context.Context, req llm.CompletionRequest) (*ll
 	defer resp.Body.Close()
 
 	var result qwenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := llm.DecodeResponseDocument(resp.Body, &result); err != nil {
 		logger.WarnContext(ctx, "qwen response json decode failed",
 			logger.Component("qwen"),
 			logger.Action("complete"),
@@ -309,6 +310,12 @@ func (p *Provider) buildRequestBody(req llm.CompletionRequest, stream bool) ([]b
 	// ResponseFormat 支持（兼容 OpenAI 格式）
 	if req.ResponseFormat != nil && req.ResponseFormat.Type == "json_object" {
 		payload["response_format"] = map[string]any{"type": "json_object"}
+	} else if req.ResponseFormat != nil && req.ResponseFormat.Type == "json_schema" {
+		spec := req.ResponseFormat.JSONSchema
+		if spec == nil || spec.Schema == nil {
+			return nil, fmt.Errorf("llm: missing response schema")
+		}
+		payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": spec}
 	}
 
 	return json.Marshal(payload)
@@ -336,9 +343,9 @@ type qwenResponse struct {
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
+		PromptTokens     *int `json:"prompt_tokens"`
+		CompletionTokens *int `json:"completion_tokens"`
+		TotalTokens      *int `json:"total_tokens"`
 	} `json:"usage"`
 }
 
@@ -348,13 +355,8 @@ func (p *Provider) parseResponse(resp *qwenResponse) *llm.CompletionResponse {
 		ID:      resp.ID,
 		Model:   resp.Model,
 		Created: resp.Created,
-		Usage: llm.Usage{
-			PromptTokens:     resp.Usage.PromptTokens,
-			CompletionTokens: resp.Usage.CompletionTokens,
-			TotalTokens:      resp.Usage.TotalTokens,
-		},
 	}
-	result.UsageReceipt = llm.UsageReceiptFromUsage(result.Usage)
+	result.SetTokenUsage(resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.TotalTokens)
 
 	if len(resp.Choices) > 0 {
 		choice := resp.Choices[0]
