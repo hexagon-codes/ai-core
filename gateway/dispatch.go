@@ -51,6 +51,9 @@ func AdapterRevision(protocol, provider, operation string) (string, bool) {
 	}
 	switch operation {
 	case "text", "image", "tts":
+		if operation == "text" && (protocol == "openai-responses" || protocol == "gemini" || protocol == "anthropic") {
+			return protocol + ".text.v1", true
+		}
 		if protocol == "openai" || protocol == "openai-compatible" {
 			return "openai." + operation + ".v1", true
 		}

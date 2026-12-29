@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hexagon-codes/ai-core/llm"
+	"github.com/hexagon-codes/ai-core/llm/openai"
 	"github.com/hexagon-codes/ai-core/streamx"
 	"github.com/hexagon-codes/ai-core/transport"
 )
@@ -73,7 +74,19 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 	if e != nil {
 		return result, PreparedRequest{}, e
 	}
-	capture := &captureTransport{base: &gatedTransport{d: d, base: transportFor(cfg)}, stream: stream}
+	switch cfg.Protocol {
+	case "openai", "openai-compatible":
+		ctx = openai.WithChatCompletionsProtocol(ctx)
+	case "openai-responses", "anthropic":
+		if input.TokenLimitField != "" || input.ReasoningEffort != "" && input.ReasoningEffort != "none" {
+			return result, PreparedRequest{}, ErrUnsupported
+		}
+	default:
+		if input.ReasoningEffort != "" || input.TokenLimitField != "" {
+			return result, PreparedRequest{}, ErrUnsupported
+		}
+	}
+	capture := &captureTransport{protocol: cfg.Protocol, base: &gatedTransport{d: d, base: transportFor(cfg)}, stream: stream}
 	cfg = withTransport(cfg, capture)
 	if cfg.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -100,7 +113,11 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 	}
 	request := llm.CompletionRequest{Model: cfg.Model, Messages: []llm.Message{{Role: llm.RoleUser, Content: input.Prompt}}, MaxTokens: input.MaxTokens}
 	if input.ReasoningEffort != "" {
-		request.Metadata = map[string]any{"reasoning_effort": input.ReasoningEffort}
+		if cfg.Protocol == "anthropic" {
+			request.Metadata = map[string]any{"reasoning_v1": map[string]any{"mode": "disabled"}}
+		} else {
+			request.Metadata = map[string]any{"reasoning_effort": input.ReasoningEffort}
+		}
 	}
 	var response *llm.CompletionResponse
 	if stream {
@@ -111,7 +128,23 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 			var terminal string
 			s.OnChunk(func(chunk *streamx.Chunk) {
 				// 与正文共用 SDK 已解析的帧边界。用量取自原始帧，区分缺失字段和明确的零。
-				capture.recordEnvelope(chunk.Raw)
+				if cfg.Protocol == "openai-responses" {
+					// Responses 只有完成事件中的字段由 SDK 从上游终态解析。增量型号可能来自请求。
+					if chunk.FinishReason == "stop" {
+						capture.model = chunk.Model
+						if u := chunk.Usage; u != nil {
+							capture.usage = &Usage{PromptTokens: &u.PromptTokens, CompletionTokens: &u.CompletionTokens, TotalTokens: &u.TotalTokens}
+							if u.CacheReadTokens > 0 {
+								capture.usage.CacheReadTokens = &u.CacheReadTokens
+							}
+							if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.TotalTokens < 0 || u.CacheReadTokens < 0 {
+								capture.invalid = true
+							}
+						}
+					}
+				} else {
+					capture.recordEnvelope(chunk.Raw)
+				}
 				if chunk.FinishReason != "" {
 					capture.usageFinal = true
 				}
@@ -123,7 +156,7 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 					terminal = chunk.FinishReason
 				}
 				if onText != nil {
-					if chunk.Model != "" && chunk.Model != want {
+					if chunk.Model != "" && chunk.Model != want && (cfg.Protocol != "openai-responses" || chunk.FinishReason != "") {
 						capture.invalid = true
 					}
 					if !capture.invalid && chunk.Content != "" {
@@ -143,6 +176,19 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 		}
 	} else {
 		response, err = p.Complete(ctx, request)
+	}
+	if response != nil {
+		switch cfg.Protocol {
+		case "anthropic":
+			if response.FinishReason == "end_turn" || response.FinishReason == "stop_sequence" {
+				response.FinishReason = "stop"
+			}
+		case "gemini":
+			response.ID = capture.wireID
+			if response.FinishReason == "STOP" {
+				response.FinishReason = "stop"
+			}
+		}
 	}
 	result.RequestDigest = hex.EncodeToString(d.plan.RequestDigest)
 	result.SentAt = capture.wroteAt.Load()
@@ -191,7 +237,7 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 	if response == nil || strings.TrimSpace(response.Content) == "" || capture.invalid || response.FinishReason != "stop" {
 		return result, d.plan, &Failure{Code: "result_incomplete", Sent: result.Sent}
 	}
-	if capture.model != want && (capture.model != "" || want != cfg.Model) {
+	if capture.model != want && (capture.model != "" || want != cfg.Model || cfg.Protocol == "anthropic" || cfg.Protocol == "openai-responses" || cfg.Protocol == "gemini") {
 		return result, d.plan, &Failure{Code: "model_mismatch", Sent: result.Sent}
 	}
 	now := time.Now().UTC()
@@ -206,6 +252,7 @@ func completion(ctx context.Context, cfg Config, input CompletionInput, prepared
 }
 
 type captureTransport struct {
+	protocol, wireID          string
 	streamDigest              hash.Hash
 	usageFinal                bool
 	streamBody                *io.LimitedReader
@@ -260,6 +307,10 @@ func (t *captureTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 func (t *captureTransport) recordEnvelope(body []byte) {
+	if t.protocol == "anthropic" || t.protocol == "gemini" || t.protocol == "openai-responses" {
+		t.nativeEnvelope(body)
+		return
+	}
 	var wire struct {
 		Model   string          `json:"model"`
 		Usage   json.RawMessage `json:"usage"`

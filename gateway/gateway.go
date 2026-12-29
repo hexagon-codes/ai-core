@@ -67,7 +67,7 @@ func NewText(c Config) (*TextClient, error) {
 	c.Client = &owned
 	client := &TextClient{config: c}
 	switch c.Protocol {
-	case "openai", "openai-compatible":
+	case "openai", "openai-compatible", "openai-responses":
 		opts := []openai.Option{openai.WithModel(c.Model), openai.WithBaseURL(strings.TrimRight(c.BaseURL, "/")), openai.WithHTTPClient(c.Client)}
 		if c.Anonymous {
 			opts = append(opts, openai.WithAnonymousAccess())
@@ -93,12 +93,12 @@ func NewText(c Config) (*TextClient, error) {
 		if c.MaxCompletionTokens {
 			return nil, ErrUnsupported
 		}
-		client.provider = gemini.New(c.APIKey, gemini.WithModel(c.Model), gemini.WithBaseURL(c.BaseURL), gemini.WithHTTPClient(c.Client))
+		client.provider = gemini.New(c.APIKey, gemini.WithModel(c.Model), gemini.WithBaseURL(strings.TrimRight(c.BaseURL, "/")), gemini.WithHTTPClient(c.Client))
 	case "anthropic":
 		if c.MaxCompletionTokens {
 			return nil, ErrUnsupported
 		}
-		client.provider = anthropic.New(c.APIKey, anthropic.WithModel(c.Model), anthropic.WithBaseURL(c.BaseURL), anthropic.WithHTTPClient(c.Client))
+		client.provider = anthropic.New(c.APIKey, anthropic.WithModel(c.Model), anthropic.WithBaseURL(messagesRoot(c.BaseURL)), anthropic.WithHTTPClient(c.Client), anthropic.WithHeaders(c.Headers))
 	case "ark":
 		if c.MaxCompletionTokens {
 			return nil, ErrUnsupported
@@ -391,6 +391,9 @@ func (c *TextClient) Stream(ctx context.Context, r llm.CompletionRequest) (*stre
 		return nil, ErrUnsupported
 	}
 	r.Model = c.config.Model
+	if c.config.Protocol == "openai-responses" {
+		ctx = openai.WithResponsesProtocol(ctx, c.config.Instance)
+	}
 	return c.provider.Stream(ctx, r)
 }
 
@@ -420,6 +423,9 @@ func (c *TextClient) Complete(ctx context.Context, r llm.CompletionRequest) (*ll
 		return nil, ErrUnsupported
 	}
 	r.Model = c.config.Model
+	if c.config.Protocol == "openai-responses" {
+		ctx = openai.WithResponsesProtocol(ctx, c.config.Instance)
+	}
 	return c.provider.Complete(ctx, r)
 }
 
