@@ -62,7 +62,8 @@ func DiscoverModels(ctx context.Context, cfg Config) (Directory, error) {
 	if err != nil {
 		return result, &DirectoryError{Code: "discovery_unavailable"}
 	}
-	defer resp.Body.Close()
+	// 目录查询是只读操作，关闭响应体的错误不应覆盖已取得的目录或原始错误。
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return result, &DirectoryError{Code: "discovery_rejected", Status: resp.StatusCode}
 	}
