@@ -5,12 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/hexagon-codes/ai-core/llm"
 	"io"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/hexagon-codes/ai-core/llm"
 )
 
 const directoryLimit = 2 << 20
@@ -47,7 +48,7 @@ func DirectoryEndpoint(base string) (string, bool) {
 }
 func DiscoverModels(ctx context.Context, cfg Config) (Directory, error) {
 	result := Directory{}
-	if cfg.Client == nil {
+	if cfg.Client == nil || cfg.Protocol != "" && !SupportsDirectory(cfg.Protocol) {
 		return result, ErrUnsupported
 	}
 	client, key := cfg.Client, cfg.APIKey
@@ -111,4 +112,9 @@ func DiscoverModels(ctx context.Context, cfg Config) (Directory, error) {
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	sum := sha256.Sum256(b)
 	return Directory{Models: models, RequestID: llm.RequestIDFromHeader(resp.Header), Digest: hex.EncodeToString(sum[:])}, nil
+}
+
+// SupportsDirectory 限定目录协议，不借用其他协议的地址或鉴权。
+func SupportsDirectory(protocol string) bool {
+	return protocol == "openai" || protocol == "openai-compatible"
 }
