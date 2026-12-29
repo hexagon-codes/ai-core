@@ -4,7 +4,7 @@
 
 面向任意 Go 应用与 Agent 框架的开源 AI 基础能力库，提供统一的模型、工具、记忆、流式与媒体抽象。
 
-> 本地交付目标：**v0.3.0**（[变更记录](CHANGELOG.md)），最低 Go 1.26.10、Toolkit v0.3.7。版本说明不代表已经创建或推送 tag，也不证明公共 Go module proxy 已可解析。
+> 待发布版本 **v0.3.1**（[变更记录](CHANGELOG.md)），最低 Go **1.27.5**，依赖 Toolkit **v0.3.9**。完成发布前验证后由维护者手工创建 tag，本说明不代表已经发布。
 
 ## 特性
 
@@ -24,10 +24,18 @@
 ## 安装
 
 ```bash
-go get github.com/hexagon-codes/ai-core@v0.3.0
+go get github.com/hexagon-codes/ai-core@v0.3.1
 ```
 
-此命令为目标版本的配套命令，在正式 tag 与公共代理可解析性核验完成后使用。本地版本化 module proxy 用于独立候选验证，其结果不能冒充公共版本已发布。
+此命令在正式 tag 发布并核验公共 Go module proxy 后使用。升级前先将调用方工具链更新至 Go 1.27.5 或更高版本。
+
+## v0.3.1 候选变更
+
+- Toolkit 升至已发布的 v0.3.9，根模块统一最低 Go 1.27.5。
+- 图像接入提供 OpenAI Images、Gemini Image、Seedream、Grok 和 Qwen Image，支持实例级 HTTP client、地址及超时配置。
+- 视频接入增加 Grok、Runway、Hailuo、Wan、HappyHorse 和 Gemini Omni，Seedance 官方地址使用 Ark SDK。媒体创建只发送一次，原任务引用用于后续轮询。
+- 路由区分未知价格与已核定免费价格，冻结请求的定价依据。模型自动映射不覆盖显式选择。
+- Qdrant 增加命名向量、载荷索引与批量存在性查询。详细行为与兼容边界见 [兼容性策略](COMPATIBILITY.md)。
 
 ## 快速开始
 
@@ -227,9 +235,11 @@ if err != nil {
 fmt.Println(status.VideoURL)
 ```
 
-计费型 Submit 请求只有在设置 `IdempotencyKey` 时才启用自动重试，避免上游 5xx/网络抖动场景下重复创建任务和重复计费。图像异步 Provider 可使用 `media/image.SubmitAndWait`，视频 Provider 可使用 `Service.SubmitAndWait`。
+媒体创建请求只发送一次，包括传入 `IdempotencyKey` 的请求。该键仅用于上游支持的关联与去重，不能单凭键值推断上游允许安全重放。超时或结果未知时保留原任务引用并回查。轮询读取仍使用各 Provider 的查询重试策略。图像异步 Provider 可使用 `media/image.SubmitAndWait`，视频 Provider 可使用 `Service.SubmitAndWait`。
 
 `Service.Submit` 返回的不透明任务引用应原样传给 `Poll`，不要拆分或重建 Provider 前缀和上游任务 ID。
+
+原生视频接入使用 `video.NativeOptions` 配置地址、HTTP client 和超时。Wan、HappyHorse 的工作空间地址包含 `/api/v1`，Gemini Omni 的地址不含 API 版本号。成功响应若包含 `TaskStatus.VideoBytes`，调用方须先落盘再序列化状态，该字段不会写入 JSON。SDK 和协议级测试不能替代目标账号下的实际模型生成验收。
 
 ### 能力矩阵与网络策略
 
@@ -301,7 +311,7 @@ multi := memory.NewMultiLayerMemory(
 | 包 | 说明 |
 |---|------|
 | `llm` | LLM Provider 抽象接口、中间件（重试/限流/超时/回调/缓存） |
-| `llm/openai` | OpenAI 实现（GPT-4o、GPT-4-Turbo、o1、o3-mini 等） |
+| `llm/openai` | OpenAI Chat Completions / Responses 实现，支持按接入配置输出上限字段 |
 | `llm/compatible` | OpenAI-compatible 通用适配器（OpenRouter / Groq / Together / Perplexity / xAI / Mistral / Fireworks / DeepInfra / SiliconFlow / Moonshot / ModelArk / Doubao 国内外等） |
 | `llm/anthropic` | Anthropic Claude 实现 |
 | `llm/deepseek` | DeepSeek 实现 |
@@ -329,12 +339,12 @@ multi := memory.NewMultiLayerMemory(
 
 | Provider | 模型示例 | 特性 |
 |----------|---------|------|
-| OpenAI | gpt-4o, gpt-4o-mini, gpt-4-turbo, o1, o3-mini | 流式、函数调用、视觉 |
-| Anthropic | claude-opus-4, claude-sonnet-4, claude-3.5-sonnet, claude-3.5-haiku | 流式、函数调用、视觉 |
-| DeepSeek | deepseek-chat, deepseek-reasoner | 流式、函数调用 |
-| Gemini | gemini-2.0-flash, gemini-1.5-pro, gemini-1.5-flash | 流式、函数调用、视觉、Embedding |
-| 通义千问 | qwen-turbo, qwen-plus, qwen-max, qwen-vl-max | 流式、函数调用、视觉 |
-| 豆包 | doubao-pro-*, doubao-lite-*, doubao-vision-pro-* | 流式、函数调用、视觉 |
+| OpenAI | gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna | 流式，其他能力以具体型号为准 |
+| Anthropic | claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5 | 流式，其他能力以具体型号为准 |
+| DeepSeek | deepseek-flash, deepseek-v4-pro | 流式，其他能力以具体型号为准 |
+| Gemini | gemini-4-carbon, gemini-4-neon | 流式，其他能力以具体型号为准 |
+| 通义千问 | qwen4-max, qwen3.7-plus, qwen3.8-flash | 流式，其他能力以具体型号为准 |
+| 豆包 | doubao-seed-2-1-pro-260628, doubao-seed-2-0-lite-260428, doubao-seed-2-0-mini-260428 | 流式，其他能力以具体型号为准 |
 | Doubao / ModelArk 国内外 | doubao-seed-*, doubao-pro-*, BytePlus ModelArk endpoint | OpenAI-compatible、流式、函数调用、视觉、区域 profile |
 | 文心一言 | ernie-4.5-8k, ernie-4.0-8k, ernie-3.5-8k, ernie-x1 | 流式 |
 | Ollama | llama3.2, llama3.1, qwen2.5, mistral, codellama, llava | JSON Lines 流式、函数调用、视觉、模型能力发现 |
@@ -344,15 +354,20 @@ multi := memory.NewMultiLayerMemory(
 
 | Modality | Provider | 模型 / 通道示例 | 说明 |
 |---|---|---|---|
-| 图像 | OpenAI / Zhipu / OpenAI-compatible | DALL-E、GPT Image、CogView、自托管兼容网关 | 同步生成 |
-| 图像 | BFL FLUX | flux-pro-1.1、flux-pro-1.1-ultra、flux-kontext-* | 官方异步 Submit→Poll |
+| 图像 | OpenAI / Google / Seedream | GPT Image 2.6, Nano Banana 3, Seedream 5.5 | 官方 Go SDK，使用 NewOpenAIImages、NewGeminiImage、NewSeedream |
+| 图像 | Grok / Qwen Image | grok-imagine-image-2.0, qwen-image-2.1-pro | NewGrok 走 OpenAI Images 兼容协议，NewQwenImage 走百炼多模态 API |
+| 图像 | OpenAI / Zhipu / OpenAI-compatible | GPT Image、CogView、自托管兼容网关 | 同步生成 |
+| 图像 | BFL FLUX | flux-2-pro、flux-2-flex、flux-2-klein-* | 官方异步 Submit→Poll |
 | 图像 | Async compatible | Midjourney-compatible、Ideogram、Recraft、Stability、企业代理 | 合规网关 Submit→Poll |
 | 视频 | Seedance / Doubao 国内 | doubao-seedance-*，火山方舟中国区 | 官方异步 Submit→Poll |
 | 视频 | Seedance 全球 | dreamina-seedance-*，BytePlus ModelArk 海外区 | 官方异步 Submit→Poll |
-| 视频 | Kling | kling-v3、kling-v2-1-master、kling-v1-6 | 官方/兼容异步 Submit→Poll，支持 AK/SK JWT 或 Bearer |
+| 视频 | Kling | kling-4.0、kling-v3、kling-v2-6 | 官方/兼容异步 Submit→Poll，支持 AK/SK JWT 或 Bearer |
 | 视频 | Vidu | viduq3-*、viduq2-*、vidu2.0 | 官方异步 Submit→Poll |
-| 视频 | Google Veo | veo-3.1-*、veo-3.0-* | Gemini API long-running operation |
-| 视频 | Video compatible | Midjourney-compatible、Runway、Pika、Luma、Hailuo、Wan、企业代理 | 合规网关 Submit→Poll |
+| 视频 | Gemini Omni | gemini-omni-1.2-flash | Google Interactions SDK，异步任务在上游保存，内联 VideoBytes 由调用方落盘 |
+| 视频 | Grok / Runway | grok-imagine-video-1.5, gen4.5 | 各自的原生异步协议，Grok 仅向 /v1/videos/generations 创建 |
+| 视频 | MiniMax | MiniMax-Hailuo-2.3, MiniMax-H3 | NewHailuo 保留任务版本，按原号取文件或成片 |
+| 视频 | DashScope | wan2.7-*, happyhorse-1.1-* | NewWan、NewHappyHorse 使用含 /api/v1 的工作空间地址 |
+| 视频 | Video compatible | Midjourney-compatible、Pika、Luma、企业代理 | 合规网关 Submit→Poll |
 | 语音 | OpenAI / Azure / Edge / MiniMax / ElevenLabs | Whisper、OpenAI TTS、Azure Speech、Edge Read Aloud、MiniMax、ElevenLabs | STT / TTS |
 
 ## 路由策略
@@ -362,10 +377,12 @@ multi := memory.NewMultiLayerMemory(
 | `StrategyRoundRobin` | 轮询，均匀分发请求 |
 | `StrategyRandom` | 随机选择 |
 | `StrategyLeastLatency` | 选择延迟最低的 Provider |
-| `StrategyLeastCost` | 选择成本最低的 Provider |
+| `StrategyLeastCost` | 在匹配模型且价格已核定的 Provider 中选择成本最低者 |
 | `StrategyWeighted` | 按权重分发 |
 | `StrategyFallback` | 按顺序尝试，失败后降级 |
 | `StrategyModelMatch` | 根据请求的模型自动匹配 Provider |
+
+`ModelInfo.PricingKnown` 和 `ModelProfile.PricingKnown` 区分未知价格与明确零价。设置请求成本上限时，价格未知的候选不能进入预算决策；没有可计价的匹配模型时返回错误。实际成本只有在定价和用量依据可用时才标为 `ActualCostKnown`，未知记录不计入平均成本。
 
 ## 设计原则
 

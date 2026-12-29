@@ -2,6 +2,32 @@
 
 本文件记录 ai-core 的用户可见变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+候选版本为 **v0.3.1**，基于已发布的 `v0.3.0` 准备。发布前验证完成后由维护者手工创建 tag，本节不表示版本已发布。
+
+### Changed
+
+- **BREAKING（构建工具链）** 最低 Go 从 `1.26.10` 升至 `1.27.5`，Toolkit 从 `v0.3.8` 升至已发布的 `v0.3.9`。调用方先升级工具链。
+- **BREAKING（结构体比较）** Qdrant 的 `Config`、`Store` 和视频 `TaskStatus` 不再支持 `==` 整体比较，按实际使用字段比较。此版本的 API 差异通过维护者确认的报告摘要核验。
+- OpenAI SDK 更新至 `v3.111.0`，Google Gen AI SDK 为 `v1.85.0`，Ark Runtime SDK 为 `v0.32.0`。Seedance 官方端点通过 Ark SDK 创建及查询任务，自定义兼容端点继续走协议适配。
+- 媒体创建操作只发送一次，包含传入幂等键的请求。查询仍按读取策略重试，查询不到记录不会被推断为明确失败终态。
+- Provider 模型声明与路由档案同步更新，价格未知与免费分别表示；路由冻结单次请求的定价依据，未知费用不进入平均成本统计。
+
+### Added
+
+- 图像接入增加 `NewOpenAIImages`、`NewGeminiImage`、`NewSeedream`、`NewGrok` 和 `NewQwenImage`。`NativeOptions` 配置单个实例的出口和超时，OpenAI-compatible 接入提供 `OpenAICompatWithTimeout`。
+- 视频接入增加 `NewGrok`、`NewRunway`、`NewHailuo`、`NewWan`、`NewHappyHorse` 和 `NewGeminiOmni`。请求支持参考图和原生规格，任务结果保留供应商实报用量、文件标识、文件查询请求号和内联视频字节。
+- Qdrant 增加命名向量、载荷索引和批量存在性查询，合法 UUID 可直接作为 point ID 使用。
+- OpenAI 接入可按实例选择 `max_completion_tokens` 输出上限字段，不向其他 Provider 自动扩散。
+
+### Fixed
+
+- 图像、视频和 LLM 回包严格核对响应身份、模型与候选分支。SSE 结束后仍允许用量帧，拒绝终态后继续追加正文或切换答案。
+- Seedance 与媒体任务引用保留大整数精度，FLUX 回包冲突或成功但无产物时显式报错。
+- 非幂等请求在 HTTP 重定向、连接复用或空载荷时也不会被传输层自动重放。
+- Router 自动模型映射不再覆盖显式绑定，最低成本选择与预算约束区分未核定价格和明确免费。
+
 ## v0.3.0（2026-11-02）
 
 本节对应本地代码交付目标；没有据此创建或推送 tag，公共 module proxy 的实际可解析性须在发布后单独核验。
@@ -104,7 +130,7 @@
 - `transport`：新增共享上游 HTTP 传输层，提供结构化 `ProviderError`、错误体限长与请求预览、RequestID / Retry-After 提取、安全 Header 合并、请求超时、流式 idle timeout、瞬时错误重试和 SSRF/network policy。`llm.ProviderError`、`llm.NetworkPolicy`、`llm.ErrNetworkPolicy` 作为别名保留兼容。
 - `llm/compatible`：新增 OpenAI-compatible 通用 Provider，支持 `Complete` / `Stream` / `Embed` / `Models` / `Capabilities`；内置 OpenRouter、Groq、Together、Perplexity、xAI、Mistral、Fireworks、DeepInfra、SiliconFlow、Moonshot、Baichuan、StepFun、ModelArk、Doubao 国内外 profile。
 - `media/image`：新增 BFL FLUX 官方异步 Provider、异步兼容网关 Provider、Midjourney-compatible 便捷构造器，以及 `AsyncImageProvider` / `SubmitAndWait` 同步包装。
-- `media/video`：新增 Seedance / Doubao 中国区与全球区、Kling、Vidu、Google Veo、兼容网关 Provider；支持首帧/尾帧、音轨、画幅、时长、回调、幂等键和能力矩阵输出。
+- `media/video`：新增 Seedance / Doubao 中国区与全球区、Kling、Vidu、兼容网关 Provider；支持首帧/尾帧、音轨、画幅、时长、回调、幂等键和能力矩阵输出。
 - `media/voice`：新增 ElevenLabs TTS Provider。
 
 ### Changed

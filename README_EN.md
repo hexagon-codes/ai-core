@@ -4,7 +4,7 @@
 
 An open-source AI foundation library for any Go application or agent framework, with unified model, tool, memory, streaming, and media abstractions.
 
-> Local delivery target: **v0.3.0** ([changes](CHANGELOG.md)), requiring Go 1.26.10 and Toolkit v0.3.7. This does not mean a tag has been created or pushed, or that a public Go module proxy can resolve the version.
+> Release candidate **v0.3.1** ([changes](CHANGELOG.md)) requires Go **1.27.5** and Toolkit **v0.3.9**. The maintainer will create the tag manually after release verification. This candidate has not been published.
 
 ## Features
 
@@ -24,10 +24,18 @@ An open-source AI foundation library for any Go application or agent framework, 
 ## Installation
 
 ```bash
-go get github.com/hexagon-codes/ai-core@v0.3.0
+go get github.com/hexagon-codes/ai-core@v0.3.1
 ```
 
-This command targets the planned release and requires a published tag and verified public module availability. An isolated, versioned local module proxy validates the candidate combination without proving public publication.
+Use this command after the tag is published and verified through the public Go module proxy. Upgrade the consuming application's toolchain to Go 1.27.5 or later first.
+
+## v0.3.1 Candidate Changes
+
+- Upgrade Toolkit to the published v0.3.9 and require Go 1.27.5.
+- Provide OpenAI Images, Gemini Image, Seedream, Grok and Qwen Image adapters with per-instance HTTP clients, endpoints and timeouts.
+- Add Grok, Runway, Hailuo, Wan, HappyHorse and Gemini Omni video adapters. Seedance uses the Ark SDK for official endpoints. Media creation sends once and preserves the original task reference for polling.
+- Distinguish unknown prices from confirmed free models and freeze pricing for each routing decision. Automatic model mapping preserves explicit selections.
+- Add Qdrant named vectors, payload indexes and batch existence queries. See the [compatibility policy](COMPATIBILITY.md) for behavior and compatibility details.
 
 ## Quick Start
 
@@ -228,9 +236,11 @@ if err != nil {
 fmt.Println(status.VideoURL)
 ```
 
-Billing-sensitive Submit calls are retried automatically only when `IdempotencyKey` is set, avoiding duplicate task creation and duplicate billing after ambiguous 5xx/network failures. Async image providers can use `media/image.SubmitAndWait`; video providers can use `Service.SubmitAndWait`.
+Media creation sends once, including requests carrying an `IdempotencyKey`. This key supports upstream correlation and deduplication where available. Its presence alone does not authorize a replay. Preserve the original reference and query its status after a timeout or unknown outcome. Polling retains each provider's read retry policy. Async image providers can use `media/image.SubmitAndWait`; video providers can use `Service.SubmitAndWait`.
 
 Treat the opaque reference returned by `Service.Submit` as a value and pass it unchanged to `Poll`; do not parse or reconstruct the provider prefix or upstream task ID.
+
+Native video adapters accept endpoints, HTTP clients and timeouts through `video.NativeOptions`. Wan and HappyHorse workspace endpoints include `/api/v1`. Gemini Omni endpoints omit the API version. Persist any `TaskStatus.VideoBytes` before serializing task state. This field is excluded from JSON. SDK and protocol tests do not prove successful generation under a target provider account.
 
 ### Capability Catalog And Network Policy
 
@@ -303,7 +313,7 @@ multi := memory.NewMultiLayerMemory(
 | Package | Description |
 |---------|-------------|
 | `llm` | LLM Provider abstraction, middleware (retry/rate-limit/timeout/callback/cache) |
-| `llm/openai` | OpenAI implementation (GPT-4o, GPT-4-Turbo, o1, o3-mini, etc.) |
+| `llm/openai` | OpenAI Chat Completions / Responses implementation with per-endpoint output-limit fields |
 | `llm/compatible` | Generic OpenAI-compatible adapter (OpenRouter / Groq / Together / Perplexity / xAI / Mistral / Fireworks / DeepInfra / SiliconFlow / Moonshot / ModelArk / Doubao and more) |
 | `llm/anthropic` | Anthropic Claude implementation |
 | `llm/deepseek` | DeepSeek implementation |
@@ -331,12 +341,12 @@ multi := memory.NewMultiLayerMemory(
 
 | Provider | Model Examples | Features |
 |----------|---------------|----------|
-| OpenAI | gpt-4o, gpt-4o-mini, gpt-4-turbo, o1, o3-mini | Streaming, function calling, vision |
-| Anthropic | claude-opus-4, claude-sonnet-4, claude-3.5-sonnet, claude-3.5-haiku | Streaming, function calling, vision |
-| DeepSeek | deepseek-chat, deepseek-reasoner | Streaming, function calling |
-| Gemini | gemini-2.0-flash, gemini-1.5-pro, gemini-1.5-flash | Streaming, function calling, vision, embedding |
-| Qwen | qwen-turbo, qwen-plus, qwen-max, qwen-vl-max | Streaming, function calling, vision |
-| Doubao | doubao-pro-*, doubao-lite-*, doubao-vision-pro-* | Streaming, function calling, vision |
+| OpenAI | gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna | Streaming. Other features depend on the model. |
+| Anthropic | claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5 | Streaming. Other features depend on the model. |
+| DeepSeek | deepseek-flash, deepseek-v4-pro | Streaming. Other features depend on the model. |
+| Gemini | gemini-4-carbon, gemini-4-neon | Streaming. Other features depend on the model. |
+| Qwen | qwen4-max, qwen3.7-plus, qwen3.8-flash | Streaming. Other features depend on the model. |
+| Doubao | doubao-seed-2-1-pro-260628, doubao-seed-2-0-lite-260428, doubao-seed-2-0-mini-260428 | Streaming. Other features depend on the model. |
 | Doubao / ModelArk CN and global | doubao-seed-*, doubao-pro-*, BytePlus ModelArk endpoints | OpenAI-compatible, streaming, function calling, vision, regional profiles |
 | ERNIE | ernie-4.5-8k, ernie-4.0-8k, ernie-3.5-8k, ernie-x1 | Streaming |
 | Ollama | llama3.2, llama3.1, qwen2.5, mistral, codellama, llava | JSON Lines streaming, function calling, vision, model capability discovery |
@@ -346,15 +356,20 @@ multi := memory.NewMultiLayerMemory(
 
 | Modality | Provider | Model / Channel Examples | Notes |
 |----------|----------|--------------------------|-------|
-| Image | OpenAI / Zhipu / OpenAI-compatible | DALL-E, GPT Image, CogView, self-hosted compatible gateways | Synchronous generation |
-| Image | BFL FLUX | flux-pro-1.1, flux-pro-1.1-ultra, flux-kontext-* | Official async Submit→Poll |
+| Image | OpenAI / Google / Seedream | GPT Image 2.6, Nano Banana 3, Seedream 5.5 | Official Go SDKs via NewOpenAIImages, NewGeminiImage, NewSeedream |
+| Image | Grok / Qwen Image | grok-imagine-image-2.0, qwen-image-2.1-pro | NewGrok via OpenAI Images, NewQwenImage via DashScope |
+| Image | OpenAI / Zhipu / OpenAI-compatible | GPT Image, CogView, self-hosted compatible gateways | Synchronous generation |
+| Image | BFL FLUX | flux-2-pro, flux-2-flex, flux-2-klein-* | Official async Submit→Poll |
 | Image | Async compatible | Midjourney-compatible, Ideogram, Recraft, Stability, enterprise proxies | Compliant gateway Submit→Poll |
 | Video | Seedance / Doubao CN | doubao-seedance-*, Volcengine Ark China region | Official async Submit→Poll |
 | Video | Seedance global | dreamina-seedance-*, BytePlus ModelArk global region | Official async Submit→Poll |
-| Video | Kling | kling-v3, kling-v2-1-master, kling-v1-6 | Official/compatible async Submit→Poll, AK/SK JWT or Bearer |
+| Video | Kling | kling-4.0, kling-v3, kling-v2-6 | Official/compatible async Submit→Poll, AK/SK JWT or Bearer |
 | Video | Vidu | viduq3-*, viduq2-*, vidu2.0 | Official async Submit→Poll |
-| Video | Google Veo | veo-3.1-*, veo-3.0-* | Gemini API long-running operation |
-| Video | Video compatible | Midjourney-compatible, Runway, Pika, Luma, Hailuo, Wan, enterprise proxies | Compliant gateway Submit→Poll |
+| Video | Gemini Omni | gemini-omni-1.2-flash | Google Interactions SDK stores background tasks upstream. Persist VideoBytes before serialization. |
+| Video | Grok / Runway | grok-imagine-video-1.5, gen4.5 | Native async APIs. Grok uses /v1/videos/generations only. |
+| Video | MiniMax | MiniMax-Hailuo-2.3, MiniMax-H3 | NewHailuo retains the task version for file or video retrieval |
+| Video | DashScope | wan2.7-*, happyhorse-1.1-* | NewWan and NewHappyHorse require the workspace URL ending in /api/v1 |
+| Video | Video compatible | Midjourney-compatible, Pika, Luma, enterprise proxies | Compliant gateway Submit→Poll |
 | Voice | OpenAI / Azure / Edge / MiniMax / ElevenLabs | Whisper, OpenAI TTS, Azure Speech, Edge Read Aloud, MiniMax, ElevenLabs | STT / TTS |
 
 ## Routing Strategies
@@ -364,10 +379,12 @@ multi := memory.NewMultiLayerMemory(
 | `StrategyRoundRobin` | Round-robin, distribute requests evenly |
 | `StrategyRandom` | Random selection |
 | `StrategyLeastLatency` | Select provider with lowest latency |
-| `StrategyLeastCost` | Select provider with lowest cost |
+| `StrategyLeastCost` | Select the lowest-cost provider among matching models with verified prices |
 | `StrategyWeighted` | Distribute by weight |
 | `StrategyFallback` | Try in order, fall back on failure |
 | `StrategyModelMatch` | Auto-match provider based on requested model |
+
+`ModelInfo.PricingKnown` and `ModelProfile.PricingKnown` distinguish missing pricing from confirmed zero prices. Models with unknown prices cannot satisfy an explicit request cost limit. Selection returns an error when no matching model has usable pricing. `ActualCostKnown` is set only when pricing and usage evidence support the calculation. Unknown costs are excluded from average cost statistics.
 
 ## Design Principles
 

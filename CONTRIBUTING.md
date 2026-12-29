@@ -10,6 +10,8 @@ ai-core 是面向任意 Go 应用与 Agent 框架的开源 AI 基础能力库，
 
 ## 本地开发
 
+当前准备版本为 `v0.3.1`，最低 Go 为 `1.27.5`，Toolkit 固定为已发布的 `v0.3.9`。本库仅有根模块，先设置 `GOWORK=off`，避免本机父目录工作区将正式依赖替换成本地源码。
+
 提交前在最终工作区运行下面的 Verify 命令；这组检查与普通 PR 上的 `CI / Verify` 保持一致。先从 `go.mod` 选择工具链，再同时固定 `go` 和 `gofmt`，避免本机较新 Go 的行为掩盖最低支持版本的问题：
 
 ```bash
@@ -35,6 +37,14 @@ go test -mod=readonly -count=1 ./...
 `Security Audit` 负责依赖和可达代码的漏洞扫描，按工作流的定时计划或手动触发；它不是普通 PR 的 required check。`Release Preflight` 只在发布前手动触发，负责发布所需的 API 兼容性、漏洞和版本检查；通过后再创建不可移动的 SemVer tag。两者失败时都应修复对应的安全或发布问题，但不把外部漏洞数据库变化转化为普通代码提交失败。
 
 Pull Request 和 `main` push 都运行同一套 `CI / Verify`，不维护两套不同的普通检查。
+
+## v0.3.1 发布准备
+
+本次使用 `v0.3.0` 为 API 基线。固定最终提交 SHA 后运行 `Release Preflight`，输入 `base_tag=v0.3.0`、`candidate_ref=<最终提交 SHA>`、`version=v0.3.1`。
+
+维护者已确认本次完整 API 差异，其摘要为 `7ade2909bd57a4842b07f935e504585a22e84f59b078312b00b1b9b63ae40892`，传给 `approved_api_diff_sha256`。摘要以固定版本 apidiff 输出的完整报告按 `LC_ALL=C sort` 排序后计算 SHA-256，不删除或忽略差异行。后续源码改变导致报告不一致时，必须重新核对实际差异。
+
+`CI / Verify` 与 `Release Preflight` 须对应同一个最终提交且全部成功。维护者随后手工创建并推送 `v0.3.1` tag，最后独立核验公开模块下载及校验和。候选检查成功本身不表示 tag 已存在。
 
 ## 提交规范
 

@@ -6,12 +6,16 @@ ai-core 是面向任意 Go 应用与 Agent 框架的开源 AI 基础能力库。
 
 - 遵循 [SemVer](https://semver.org/lang/zh-CN/)，导出标识符（公开 API）是兼容性契约。
 - v1 及以上版本的 patch / minor 不得破坏导出 API，破坏式变更只能在 major 版本发布；v0.x 的 patch 不得破坏 API，破坏式变更至少提升 minor，并在 CHANGELOG 显著标注 BREAKING。
+- 维护者明确批准的 v0.x patch 例外使用 Release Preflight 的 `approved_api_diff_sha256` 输入，匹配完整 API 报告后才接受本次差异。其余检查仍须通过，未填写或报告改变时执行默认兼容规则。
 - 内部包（`internal/`）与未导出标识符不属于公开兼容合同。
 - 已发布的 tag 不删除、不移动；修复通过新版本发布。
 
 ## 公开 API
 
-- 当前本地交付目标为 **v0.3.0**，最低 Go **1.26.10**，Toolkit 目标 **v0.3.7**。目标版本与本地候选验证不代表 tag 已创建、推送或公共代理可解析；发布时仍按下述既有流程核验。
+- 当前待发布版本为 **v0.3.1**，最低 Go **1.27.5**，依赖已发布的 Toolkit **v0.3.9**。发布基线为 `v0.3.0`，维护者在候选验证通过后手工创建新 tag。
+- Qdrant `Config.PayloadIndexes` 使用映射，视频 `TaskStatus.VideoBytes` 使用字节切片，相关结构体不能再用 `==` 进行整体比较。比较所需的业务字段或使用适当的逐字段比较。`VideoBytes` 不参与 JSON 序列化，调用方须先持久化实际产物。
+- 视频 `Service.Submit` 及图像异步提交的任务引用保持不透明，原样存储和回查。媒体创建即使附带 `IdempotencyKey` 也只发送一次，未知结果须根据原引用恢复，不自动重建任务。
+- 路由价格的 `PricingKnown` 表示已核定价格，允许明确零价。未知价格不满足显式成本预算；成本统计通过 `ActualCostKnown` 区分缺失依据与实际零费用。
 - v0.3.0 的 `StreamReader.Copy(n>=2)` 转移源读取权，消费者只读取返回分支；原 reader 的关闭表示整体关闭。Gemini 流 parser 按响应独立实例化。完整调用迁移见 [CHANGELOG](CHANGELOG.md)。
 - Copy传播Merge的SourceEOF时仍推进各分支游标；该标记只表示一个源结束，不关闭整个合并流。真正EOF、真实错误及Close继续按原所有权合同释放。
 - `schema.Schema.AdditionalKeywords`保存尚无类型字段的JSON Schema关键字，参与序列化与本地Validator验证；解码保留额外数值字面精度。已声明的类型字段优先；唯一的同名形态补充是 `Items == nil` 时，通过 `AdditionalKeywords["items"]` 的 `[]any` 保留旧方言 tuple 数组，包括其布尔元素和引用。JSON 解码自动保留该形态；显式 `Items` 不被额外值覆盖。非法方言形态仍交给 Validator 报错，不静默删除约束。该能力负责表示保真，不等同于所有模型供应商都支持全部关键词；Provider能力仍以其实际声明为准。
@@ -61,7 +65,7 @@ ai-core 是公共源码 Go module，不是需要运行时部署的应用，因�
 
 1. 按 `go.mod` 声明的最低支持 Go 版本运行全量测试。
 2. 执行 `gofmt`、`go mod tidy -diff`、`go vet` 和固定版本的 correctness-only lint。
-3. 只在 Pull Request 上运行，不因合并后的 main push 再重复触发同一套必需检查。
+3. Pull Request、main push 和手动触发使用同一个 Verify 作业。
 
 安全审计与发布判断不属于普通代码验证：
 
