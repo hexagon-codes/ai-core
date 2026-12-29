@@ -178,14 +178,38 @@ func (c *TextClient) InspectModel(ctx context.Context, model string) (ModelIdent
 	return ModelIdentity{Model: m.Name, Revision: m.Digest, SourceHost: m.RemoteHost, SourceModel: m.RemoteModel}, e
 }
 
+// EmbeddingIntent 区分检索查询与写入索引的内容。
+type EmbeddingIntent uint8
+
+const (
+	EmbedContent EmbeddingIntent = iota
+	EmbedSearchQuery
+)
+
 // MediaEmbeddingRequest 以输入模态和目标维度表达向量需求。
 type MediaEmbeddingRequest struct {
+	Intent      EmbeddingIntent
 	Model, Text string
 	Image       []byte
 	Dimension   int
 }
 
 func (c *TextClient) EmbedMedia(ctx context.Context, r MediaEmbeddingRequest) ([]float32, error) {
+	ctx = transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent)
+	if r.Intent != EmbedContent && r.Intent != EmbedSearchQuery {
+		return nil, ErrUnsupported
+	}
+	if r.Intent == EmbedSearchQuery {
+		if len(r.Image) != 0 || strings.TrimSpace(r.Text) == "" {
+			return nil, ErrUnsupported
+		}
+		r.Text = strings.TrimSpace(r.Text)
+		// 只有已知采用任务前缀的检索模型才转换查询，入库文档和原始图像不加前缀。
+		if usesSearchPrefix(c.config.Protocol, r.Model) {
+			r.Text = "task: search result | query: " + r.Text
+		}
+	}
+
 	if r.Model != c.config.Model {
 		return nil, ErrUnsupported
 	}
@@ -402,4 +426,41 @@ func (c *TextClient) Complete(ctx context.Context, r llm.CompletionRequest) (*ll
 // MatchesEmbeddingProtocol 仅将原生服务与它自己的兼容目录成对识别。
 func MatchesEmbeddingProtocol(runtime, declared string) bool {
 	return runtime == declared || runtime == "ollama" && declared == "openai-compatible"
+}
+
+// IdentityEvidence 区分绑定修订与实际目录证明，不用请求值伪造上游回显。
+type IdentityEvidence struct {
+	ConfiguredRevision string
+	Reported           *ModelIdentity
+}
+
+func (c *TextClient) VerifyIdentity(ctx context.Context, revision string, source *ModelIdentity) (IdentityEvidence, error) {
+	proof := IdentityEvidence{ConfiguredRevision: revision}
+	if revision == "" {
+		return proof, ErrUnsupported
+	}
+	actual, e := c.InspectModel(ctx, c.config.Model)
+	if errors.Is(e, ErrUnsupported) {
+		return proof, nil
+	}
+	if e != nil {
+		return proof, e
+	}
+	proof.Reported = &actual
+	if actual.Revision != revision || source != nil && (actual.SourceHost != source.SourceHost || actual.SourceModel != source.SourceModel) {
+		return proof, ErrResultUnknown
+	}
+	return proof, nil
+}
+
+func usesSearchPrefix(protocol, model string) bool {
+	switch protocol {
+	case "ollama":
+		name, _, _ := strings.Cut(model, ":")
+		return name == "embeddinggemma" || name == "embeddinggemma-2"
+	case "gemini":
+		name := strings.TrimPrefix(model, "models/")
+		return name == "gemini-embedding-2" || strings.HasPrefix(name, "gemini-embedding-2-")
+	}
+	return false
 }
