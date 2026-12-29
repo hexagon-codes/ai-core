@@ -283,15 +283,15 @@ func TestCountTokens_InheritedEstimation(t *testing.T) {
 // TestModels_Concurrent 验证 Models 在并发调用下无数据竞争（配合 -race）。
 func TestModels_Concurrent(t *testing.T) {
 	p := New("test-key")
+	want := p.Models()
 	const n = 50
 	var wg sync.WaitGroup
 	wg.Add(n)
 	for i := 0; i < n; i++ {
 		go func() {
 			defer wg.Done()
-			ms := p.Models()
-			if len(ms) != 2 {
-				t.Errorf("并发 Models() 返回 %d 个, 期望 2", len(ms))
+			if got := p.Models(); !reflect.DeepEqual(got, want) {
+				t.Errorf("并发 Models() 返回内容不一致，实际 %v，期望 %v", got, want)
 			}
 			_ = p.Name()
 		}()
