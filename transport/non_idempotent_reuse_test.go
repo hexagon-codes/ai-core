@@ -55,8 +55,11 @@ func checkNonIdempotentReuse(t *testing.T, body []byte) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	ctx := WithOperationSafety(context.Background(), OperationSafetyNonIdempotent)
-	_, err = Do(ctx, Request{URL: srv.URL + "/submit", Body: body, Client: client,
+	resp, err = Do(ctx, Request{URL: srv.URL + "/submit", Body: body, Client: client,
 		SetHeaders: func(r *http.Request) { r.Header.Set("Idempotency-Key", "one-attempt") }})
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
 	if err == nil || submits.Load() != 1 {
 		t.Fatalf("err=%v submissions=%d, want unknown result and one accepted body", err, submits.Load())
 	}
@@ -76,7 +79,10 @@ func TestNonIdempotentRedirectDoesNotIssueAnotherRequest(t *testing.T) {
 			}))
 			defer srv.Close()
 			ctx := WithOperationSafety(context.Background(), OperationSafetyNonIdempotent)
-			_, err := Do(ctx, Request{URL: srv.URL + "/start", Body: []byte("test"), Client: srv.Client()})
+			resp, err := Do(ctx, Request{URL: srv.URL + "/start", Body: []byte("test"), Client: srv.Client()})
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
 			if err == nil || requests.Load() != 1 {
 				t.Fatalf("err=%v requests=%d", err, requests.Load())
 			}

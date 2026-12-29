@@ -48,6 +48,9 @@ func TestNativeImageSDKDispatch(t *testing.T) {
 				if tc.name == "openai" && (in["response_format"] != nil || in["style"] != nil) {
 					t.Error("传入了旧图片协议字段")
 				}
+				if tc.name == "openai" && (in["safety_identifier"] != "request-safety-id" || in["user"] != nil) {
+					t.Error("用户标识未写入当前 SDK 的 safety_identifier 字段")
+				}
 				w.Header().Set("X-Request-Id", "req")
 				w.Header().Set("Content-Type", "application/json")
 				switch n {
@@ -66,6 +69,9 @@ func TestNativeImageSDKDispatch(t *testing.T) {
 			svc := NewService(map[string]Provider{"slot": p}, "slot")
 			ctx := transport.WithBeforeSendHook(t.Context(), func(context.Context) error { grants.Add(1); return nil })
 			r := Request{Model: p.SupportedModels()[0], Prompt: "山川", N: 1}
+			if tc.name == "openai" {
+				r.UserID = "request-safety-id"
+			}
 			if tc.name == "grok" {
 				r.Size = "2K"
 				r.Ratio = "16:9"

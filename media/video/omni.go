@@ -57,7 +57,7 @@ type omniDispatch struct {
 
 func (d *omniDispatch) Do(r *http.Request) (*http.Response, error) {
 	if r.Body != nil {
-		defer r.Body.Close()
+		defer func() { _ = r.Body.Close() }()
 	}
 	if !d.sent.CompareAndSwap(false, true) {
 		return nil, errors.New("omni: duplicate SDK dispatch")
@@ -74,7 +74,7 @@ func (d *omniDispatch) Do(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxVideoJSONResponseBytes+1))
 	if err != nil {
 		return nil, err

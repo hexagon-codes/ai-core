@@ -112,7 +112,7 @@ func (p *wanProvider) call(ctx context.Context, task string, body []byte) (wanEn
 	if err != nil {
 		return wire, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if err = decodeVideoJSON(resp.Body, &wire); err != nil {
 		return wire, err
 	}

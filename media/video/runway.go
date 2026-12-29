@@ -66,7 +66,7 @@ func (p *runwayProvider) call(ctx context.Context, method, path string, body []b
 	if e != nil {
 		return result, "", e
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	id := llm.RequestIDFromHeader(resp.Header)
 	e = decodeVideoJSON(resp.Body, &result)
 	return result, id, e

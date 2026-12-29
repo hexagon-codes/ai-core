@@ -52,7 +52,7 @@ func generateQwenImage(ctx context.Context, p *nativeImage, c *http.Client, r Re
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var wire struct {
 		RequestID string `json:"request_id"`
 		Code      string `json:"code"`

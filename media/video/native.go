@@ -66,7 +66,7 @@ func (p videoEndpoint) exchange(ctx context.Context, path string, in, out any, a
 	if err != nil {
 		return "", false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	rid := llm.RequestIDFromHeader(resp.Header)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxVideoJSONResponseBytes+1))
 	if err != nil {

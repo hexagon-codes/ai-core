@@ -33,7 +33,7 @@ type arkVideoDispatch struct {
 // 每个创建或查证动作单独使用一个发送器。传输钩子看到 SDK 序列化后的实际字节。
 func (d *arkVideoDispatch) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
-		defer req.Body.Close()
+		defer func() { _ = req.Body.Close() }()
 	}
 	if !d.sent.CompareAndSwap(false, true) {
 		return nil, errors.New("seedance: repeated SDK dispatch")
@@ -59,7 +59,7 @@ func (d *arkVideoDispatch) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	d.requestID = llm.RequestIDFromHeader(resp.Header)
 	limit := int64(4 << 20)
 	if d.action == "video.submit" {

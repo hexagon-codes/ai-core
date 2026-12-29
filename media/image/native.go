@@ -125,7 +125,7 @@ func (d *imageDispatch) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body == nil {
 		return nil, errors.New("image: missing request body")
 	}
-	defer req.Body.Close()
+	defer func() { _ = req.Body.Close() }()
 	if !d.sent.CompareAndSwap(false, true) {
 		return nil, errors.New("image: duplicate SDK dispatch")
 	}
@@ -138,7 +138,7 @@ func (d *imageDispatch) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	d.requestID = llm.RequestIDFromHeader(resp.Header)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxImageJSONResponseBytes+1))
 	if err != nil {
@@ -211,7 +211,7 @@ func generateGPTImage(ctx context.Context, p *nativeImage, c *http.Client, r Req
 
 	params := openai.ImageGenerateParams{Model: openai.ImageModel(r.Model), Prompt: r.Prompt, N: openai.Int(int64(r.N)), Quality: openai.ImageGenerateParamsQuality(r.Quality), Size: openai.ImageGenerateParamsSize(r.Size)}
 	if r.UserID != "" {
-		params.User = openai.String(r.UserID)
+		params.SafetyIdentifier = openai.String(r.UserID)
 	}
 	return sendImageSDK(ctx, p, c, params)
 }
