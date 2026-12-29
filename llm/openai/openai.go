@@ -671,18 +671,37 @@ type openAIResponse struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-		// PromptTokensDetails 输入 Token 的细分，含命中提示词缓存的 Token 数
-		PromptTokensDetails struct {
-			CachedTokens int `json:"cached_tokens"`
-		} `json:"prompt_tokens_details"`
-		CompletionTokensDetails struct {
-			ReasoningTokens int `json:"reasoning_tokens"`
-		} `json:"completion_tokens_details"`
-	} `json:"usage"`
+	Usage openAIUsage `json:"usage"`
+}
+
+type openAIUsage struct {
+	reported         bool
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+	// PromptTokensDetails 输入 Token 的细分，含命中提示词缓存的 Token 数
+	PromptTokensDetails struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	CompletionTokensDetails struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
+}
+
+// 明确报告的零用量与缺失回执不同；空对象和 null 不构成用量证据。
+func (u *openAIUsage) UnmarshalJSON(data []byte) error {
+	var fields streamx.OpenAIUsage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*u = openAIUsage{}
+	u.CompletionTokensDetails.ReasoningTokens = fields.CompletionDetails.Reasoning
+	if v := fields.Receipt(); v != nil {
+		u.reported = true
+		u.PromptTokens, u.CompletionTokens, u.TotalTokens = v.PromptTokens, v.CompletionTokens, v.TotalTokens
+		u.PromptTokensDetails.CachedTokens = v.CacheReadTokens
+	}
+	return nil
 }
 
 func openAIResponseHasReasoning(resp *openAIResponse) bool {
@@ -747,6 +766,10 @@ func (p *Provider) parseResponse(resp *openAIResponse) *llm.CompletionResponse {
 		},
 	}
 	result.UsageReceipt = llm.UsageReceiptFromUsage(result.Usage)
+	if result.UsageReceipt == nil && resp.Usage.reported {
+		reported := result.Usage
+		result.UsageReceipt = &reported
+	}
 
 	if len(resp.Choices) > 0 {
 		choice := resp.Choices[0]

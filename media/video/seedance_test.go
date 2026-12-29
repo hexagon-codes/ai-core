@@ -30,8 +30,9 @@ func TestSeedanceExactIntegerReference(t *testing.T) {
 		t.Fatalf("incorrect id %q: %v", id, err)
 	}
 	state, err := provider.Poll(context.Background(), id)
-	if err != nil || state.RequestID != original {
-		t.Fatalf("incorrect receipt %q: %v", state.RequestID, err)
+	// 查询路径和任务号必须逐位保留，未返回的请求号保持未知。
+	if err != nil || state.TaskID != original || state.RequestID != "" {
+		t.Fatalf("incorrect task %q or request %q: %v", state.TaskID, state.RequestID, err)
 	}
 }
 

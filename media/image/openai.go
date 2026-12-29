@@ -159,8 +159,11 @@ type openAIImagesRequest struct {
 }
 
 type openAIImagesResponse struct {
-	Created int64 `json:"created"`
+	ID      string `json:"id"`
+	Model   string `json:"model"`
+	Created int64  `json:"created"`
 	Data    []struct {
+		Model         string `json:"model"`
 		URL           string `json:"url,omitempty"`
 		B64JSON       string `json:"b64_json,omitempty"`
 		RevisedPrompt string `json:"revised_prompt,omitempty"`
@@ -247,6 +250,7 @@ func (p *openAICompatProvider) Generate(ctx context.Context, req Request) (*Resu
 	images := make([]Image, 0, len(parsed.Data))
 	for _, d := range parsed.Data {
 		images = append(images, Image{
+			ReportedModel: d.Model,
 			URL:           d.URL,
 			B64JSON:       d.B64JSON,
 			RevisedPrompt: d.RevisedPrompt,
@@ -254,11 +258,13 @@ func (p *openAICompatProvider) Generate(ctx context.Context, req Request) (*Resu
 	}
 
 	return &Result{
-		Provider:  p.name,
-		Model:     model,
-		Created:   parsed.Created,
-		Images:    images,
-		RequestID: resp.Header.Get("x-request-id"),
-		UsageMs:   time.Since(start).Milliseconds(),
+		ReportedModel: parsed.Model,
+		ResponseID:    parsed.ID,
+		Provider:      p.name,
+		Model:         model,
+		Created:       parsed.Created,
+		Images:        images,
+		RequestID:     resp.Header.Get("x-request-id"),
+		UsageMs:       time.Since(start).Milliseconds(),
 	}, nil
 }

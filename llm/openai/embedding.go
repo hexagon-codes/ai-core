@@ -1,11 +1,11 @@
 package openai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 
 	"github.com/hexagon-codes/ai-core/llm"
 )
@@ -63,6 +63,18 @@ func (p *Provider) Embed(ctx context.Context, texts []string) ([][]float32, erro
 //   - [][]float32: 向量列表，与输入文本一一对应
 //   - error: 生成失败时返回错误
 func (p *Provider) EmbedWithModel(ctx context.Context, model string, texts []string) ([][]float32, error) {
+	return p.embedBatch(ctx, model, texts, 0)
+}
+
+// EmbedVerified 要求供应方回报精确型号，且每个位置均符合已核验的维度。
+func (p *Provider) EmbedVerified(ctx context.Context, model string, texts []string, dimension int) ([][]float32, error) {
+	if model == "" || dimension < 1 || len(texts) == 0 {
+		return nil, errors.New("openai: invalid embedding specification")
+	}
+	return p.embedBatch(ctx, model, texts, dimension)
+}
+
+func (p *Provider) embedBatch(ctx context.Context, model string, texts []string, dimension int) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -90,14 +102,20 @@ func (p *Provider) EmbedWithModel(ctx context.Context, model string, texts []str
 		return nil, fmt.Errorf("embedding 请求失败: %w", err)
 	}
 
-	// API 返回结果可能乱序，按 index 排序
-	sort.Slice(result.Data, func(i, j int) bool {
-		return result.Data[i].Index < result.Data[j].Index
-	})
-
-	embeddings := make([][]float32, len(result.Data))
-	for i, item := range result.Data {
-		embeddings[i] = item.Embedding
+	if len(result.Data) != len(texts) || (dimension > 0 || result.Model != "") && result.Model != model {
+		return nil, errors.New("openai: embedding batch or model mismatch")
+	}
+	// 按原位置一次还原。缺编号、重复编号和维度不一致不能靠排序掩盖。
+	embeddings := make([][]float32, len(texts))
+	for _, item := range result.Data {
+		if dimension == 0 {
+			dimension = len(item.Embedding)
+		}
+		if item.Index == nil || *item.Index < 0 || *item.Index >= len(texts) ||
+			embeddings[*item.Index] != nil || dimension == 0 || len(item.Embedding) != dimension {
+			return nil, errors.New("openai: invalid embedding position or dimension")
+		}
+		embeddings[*item.Index] = item.Embedding
 	}
 
 	return embeddings, nil
@@ -109,13 +127,23 @@ type embeddingRequest struct {
 	Input []string `json:"input"`
 }
 
+// JSON 解码到 float32 会将 null 静默保留为零。纯数值数组中不允许缺项。
+type embeddingVector []float32
+
+func (v *embeddingVector) UnmarshalJSON(data []byte) error {
+	if bytes.Contains(data, []byte("null")) {
+		return errors.New("openai: missing embedding component")
+	}
+	return json.Unmarshal(data, (*[]float32)(v))
+}
+
 // embeddingResponse OpenAI Embedding API 响应结构
 type embeddingResponse struct {
 	Object string `json:"object"`
 	Data   []struct {
-		Object    string    `json:"object"`
-		Index     int       `json:"index"`
-		Embedding []float32 `json:"embedding"`
+		Object    string          `json:"object"`
+		Index     *int            `json:"index"`
+		Embedding embeddingVector `json:"embedding"`
 	} `json:"data"`
 	Model string `json:"model"`
 	Usage struct {

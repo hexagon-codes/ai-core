@@ -15,6 +15,11 @@ import (
 // 数据为 JSON 格式，结构遵循 Chat Completions API 规范
 // 流结束标记为 "data: [DONE]"
 type OpenAIParser struct {
+	// 每个解析器只服务一次补全，正文与用量必须来自同一个响应。
+	responseID  string
+	choiceIndex int
+	hasChoice   bool
+	conflict    bool
 	// ReasoningEvidence must come from the trusted, frozen provider route.
 	// Its zero value preserves legacy parsing and fails closed.
 	ReasoningEvidence ReasoningDisclosureEvidence
@@ -51,11 +56,41 @@ type openAIChunk struct {
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason,omitempty"`
 	} `json:"choices"`
-	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage,omitempty"`
+	Usage *OpenAIUsage `json:"usage,omitempty"`
+}
+
+// OpenAIUsage 保留单项字段是否出现，空对象不能表示上游确认了零消耗。
+type OpenAIUsage struct {
+	Prompt     *int `json:"prompt_tokens"`
+	Completion *int `json:"completion_tokens"`
+	Total      *int `json:"total_tokens"`
+	Details    struct {
+		Cached *int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	CompletionDetails struct {
+		Reasoning int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
+}
+
+// Receipt 返回上游实际报告的累计快照，逐项核证时使用原字段。
+func (u *OpenAIUsage) Receipt() *Usage {
+	if u == nil || u.Prompt == nil && u.Completion == nil && u.Total == nil && u.Details.Cached == nil {
+		return nil
+	}
+	result := new(Usage)
+	if u.Prompt != nil {
+		result.PromptTokens = *u.Prompt
+	}
+	if u.Completion != nil {
+		result.CompletionTokens = *u.Completion
+	}
+	if u.Total != nil {
+		result.TotalTokens = *u.Total
+	}
+	if u.Details.Cached != nil {
+		result.CacheReadTokens = *u.Details.Cached
+	}
+	return result
 }
 
 // Parse 解析 OpenAI 格式的 JSON 数据为 Chunk
@@ -72,14 +107,27 @@ func (p *OpenAIParser) Parse(data []byte) (*Chunk, error) {
 		return nil, fmt.Errorf("openai stream error: %s", oai.Error.Message)
 	}
 
+	if oai.ID != "" {
+		if p.responseID != "" && p.responseID != oai.ID {
+			p.conflict = true
+		}
+		p.responseID = oai.ID
+	}
+	if len(oai.Choices) > 0 {
+		if p.hasChoice && p.choiceIndex != oai.Choices[0].Index {
+			p.conflict = true
+		}
+		p.hasChoice, p.choiceIndex = true, oai.Choices[0].Index
+	}
+	if p.conflict {
+		return nil, fmt.Errorf("openai: conflicting completion stream identity")
+	}
 	chunk := &Chunk{
 		ID:    oai.ID,
 		Model: oai.Model,
 		Raw:   data,
 	}
-	if oai.Usage != nil {
-		chunk.Usage = &Usage{PromptTokens: oai.Usage.PromptTokens, CompletionTokens: oai.Usage.CompletionTokens, TotalTokens: oai.Usage.TotalTokens}
-	}
+	chunk.Usage = oai.Usage.Receipt()
 
 	if len(oai.Choices) > 0 {
 		choice := oai.Choices[0]

@@ -301,7 +301,20 @@ func (p *seedanceProvider) Poll(ctx context.Context, taskID string) (TaskStatus,
 		return TaskStatus{}, fmt.Errorf("%s: decode poll response: %w", p.name, err)
 	}
 
-	rawStatus := firstJSONPath(parsed, "status", "task_status", "data.status", "data.task_status")
+	// 同一任务的别名字段可以有不同拼写，但不能从互斥状态中任选一个作为终态。
+	var rawStatus string
+	for _, path := range []string{"status", "task_status", "data.status", "data.task_status"} {
+		value := firstJSONPath(parsed, path)
+		if value == "" {
+			continue
+		}
+		if rawStatus != "" && media.NormalizeTaskState(value) != media.NormalizeTaskState(rawStatus) {
+			return TaskStatus{}, fmt.Errorf("%s: conflicting video task states", p.name)
+		}
+		if rawStatus == "" {
+			rawStatus = value
+		}
+	}
 	state := media.NormalizeTaskState(rawStatus)
 	videoURL := firstJSONPath(parsed,
 		"content.video_url",
@@ -315,7 +328,7 @@ func (p *seedanceProvider) Poll(ctx context.Context, taskID string) (TaskStatus,
 	coverURL := firstJSONPath(parsed, "content.cover_url", "data.content.cover_url", "cover_url")
 	errorMessage := firstJSONPath(parsed, "error.message", "data.error.message", "message")
 	model := firstJSONPath(parsed, "model", "data.model")
-	requestID := firstJSONPath(parsed, "request_id", "data.request_id", "trace_id", "id")
+	requestID := firstJSONPath(parsed, "request_id", "data.request_id")
 	return TaskStatus{
 		TaskID:    taskID,
 		Provider:  p.name,
@@ -337,7 +350,12 @@ func (p *seedanceProvider) content(req Request) []map[string]any {
 		content = append(content, map[string]any{"type": "text", "text": req.Prompt})
 	}
 	if strings.TrimSpace(req.ImageURL) != "" {
-		content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": req.ImageURL}})
+		first := map[string]any{"type": "image_url", "image_url": map[string]any{"url": req.ImageURL}}
+		// 单图可省略角色，双图协议要求明确首尾两张图的用途。
+		if strings.TrimSpace(req.EndImageURL) != "" {
+			first["role"] = "first_frame"
+		}
+		content = append(content, first)
 	}
 	if strings.TrimSpace(req.EndImageURL) != "" {
 		content = append(content, map[string]any{"type": "image_url", "role": "last_frame", "image_url": map[string]any{"url": req.EndImageURL}})

@@ -58,6 +58,8 @@ type Request struct {
 
 // Image 单张生成结果。Provider 二选一返回 URL 或 B64JSON；落盘后填 FilePath。
 type Image struct {
+	// ReportedModel 只取单件回执，不能用请求或整包型号补齐。
+	ReportedModel string `json:"reported_model,omitempty"`
 	URL           string `json:"url,omitempty"`
 	B64JSON       string `json:"b64_json,omitempty"`
 	FilePath      string `json:"file_path,omitempty"`      // 持久化后的相对路径（如 "202604/abc.png"），前端拼 /api/v1/files/generated/{file_path} 访问
@@ -66,13 +68,16 @@ type Image struct {
 
 // Result 生成结果。
 type Result struct {
-	Provider  string  `json:"provider"`             // Provider 名称（如 "openai-dalle"）
-	Model     string  `json:"model"`                // 实际使用的模型
-	Created   int64   `json:"created"`              // 时间戳（秒）
-	Images    []Image `json:"images"`               // 生成的图像列表
-	RequestID string  `json:"request_id,omitempty"` // 上游 request id / trace id
-	Billed    *bool   `json:"billed,omitempty"`     // 上游是否计费；nil=unknown
-	UsageMs   int64   `json:"usage_ms,omitempty"`   // 耗时（毫秒）
+	// ReportedModel 与请求型号、引擎别名分开交由调用方核对。
+	ReportedModel string  `json:"reported_model,omitempty"`
+	ResponseID    string  `json:"response_id,omitempty"`
+	Provider      string  `json:"provider"`             // Provider 名称（如 "openai-dalle"）
+	Model         string  `json:"model"`                // 实际使用的模型
+	Created       int64   `json:"created"`              // 时间戳（秒）
+	Images        []Image `json:"images"`               // 生成的图像列表
+	RequestID     string  `json:"request_id,omitempty"` // 上游 request id / trace id
+	Billed        *bool   `json:"billed,omitempty"`     // 上游是否计费；nil=unknown
+	UsageMs       int64   `json:"usage_ms,omitempty"`   // 耗时（毫秒）
 }
 
 // Service 文生图服务。
