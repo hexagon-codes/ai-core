@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.15
-	github.com/hexagon-codes/toolkit v0.3.9
+	github.com/hexagon-codes/toolkit v0.3.10
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/volcengine/ark-runtime-go v0.32.0
