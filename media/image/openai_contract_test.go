@@ -52,3 +52,25 @@ func TestOpenAIImageRequestUsesSupportedFormatAndStyleFields(t *testing.T) {
 		})
 	}
 }
+
+func TestImageDefaultAndExplicitCompatibleModel(t *testing.T) {
+	for _, model := range []string{"", "private-image"} {
+		want := model
+		if want == "" {
+			want = "gpt-image-2.6-flare"
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req openAIImagesRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != want {
+				t.Error("默认型号或自定义型号被错误替换", req.Model, err)
+			}
+			_, _ = w.Write([]byte(`{"data":[{"b64_json":"YQ=="}]}`))
+		}))
+		p := NewOpenAIDallE("key", srv.URL)
+		_, err := p.Generate(t.Context(), Request{Model: model, Prompt: "云海"})
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

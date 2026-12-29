@@ -13,6 +13,7 @@ import (
 	"github.com/hexagon-codes/ai-core/catalog"
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
+	"github.com/hexagon-codes/ai-core/media/internal/taskref"
 	"github.com/hexagon-codes/ai-core/transport"
 	"github.com/hexagon-codes/toolkit/net/httpx"
 )
@@ -43,7 +44,7 @@ func NewFlux(apiKey string, opts ...FluxOption) interface {
 	p := &fluxProvider{
 		apiKey:       apiKey,
 		baseURL:      defaultBFLBase,
-		models:       []string{"flux-pro-1.1", "flux-pro-1.1-ultra", "flux-kontext-pro", "flux-kontext-max", "flux-pro-1.0", "flux-dev"},
+		models:       []string{"flux-pro-1.1", "flux-pro-1.1-ultra", "flux-kontext-pro", "flux-kontext-max", "flux-pro-1.0", "flux-dev", "flux-2-pro", "flux-2-flex", "flux-2-klein-4b", "flux-2-klein-9b"},
 		httpc:        httpx.MustNewRawClient(httpx.WithResponseHeaderTimeout(120 * time.Second)),
 		timeout:      60 * time.Second,
 		pollInterval: 2 * time.Second,
@@ -111,9 +112,12 @@ func (p *fluxProvider) Capabilities() []catalog.Capability {
 			Features:    []string{catalog.FeatureAsyncTask, catalog.FeatureSeed, catalog.FeatureImageInput},
 			Async:       true,
 			Stable:      true,
-			OfficialAPI: true,
+			OfficialAPI: p.baseURL == defaultBFLBase,
 			Source:      "https://docs.bfl.ml/quick_start/generating_images",
 		})
+		if strings.HasPrefix(model, "flux-2-") {
+			rows[len(rows)-1].Source = "https://docs.bfl.ai/flux_2/flux2_overview"
+		}
 	}
 	return rows
 }
@@ -164,7 +168,7 @@ func (p *fluxProvider) Submit(ctx context.Context, req Request) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("bfl-flux: marshal submit request: %w", err)
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  p.Name(),
 		Action:    "image.submit",
 		Method:    http.MethodPost,
@@ -187,11 +191,17 @@ func (p *fluxProvider) Submit(ctx context.Context, req Request) (string, error) 
 		return "", err
 	}
 	defer resp.Body.Close()
-	var parsed map[string]any
+	var parsed taskref.Response
 	if err := decodeImageJSON(resp.Body, &parsed); err != nil {
 		return "", fmt.Errorf("bfl-flux: decode submit response: %w", err)
 	}
-	id := firstJSONPath(parsed, "id", "request_id", "data.id")
+	id, err := parsed.ID("")
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		id = firstJSONPath(parsed, "request_id")
+	}
 	if id == "" {
 		return "", fmt.Errorf("bfl-flux: submit response missing id")
 	}
@@ -202,6 +212,9 @@ func (p *fluxProvider) Poll(ctx context.Context, taskID string) (TaskStatus, err
 	model, rawID, ok := strings.Cut(taskID, ":")
 	if !ok {
 		rawID = taskID
+	}
+	if strings.TrimSpace(rawID) == "" {
+		return TaskStatus{}, fmt.Errorf("bfl-flux: original task required")
 	}
 	resultURL := p.baseURL + "/get_result?id=" + url.QueryEscape(rawID)
 	resp, err := transport.Do(ctx, transport.Request{
@@ -221,21 +234,30 @@ func (p *fluxProvider) Poll(ctx context.Context, taskID string) (TaskStatus, err
 		return TaskStatus{}, err
 	}
 	defer resp.Body.Close()
-	var parsed map[string]any
+	var parsed taskref.Response
 	if err := decodeImageJSON(resp.Body, &parsed); err != nil {
 		return TaskStatus{}, fmt.Errorf("bfl-flux: decode poll response: %w", err)
 	}
+	if _, err = parsed.ID(rawID); err != nil {
+		return TaskStatus{}, err
+	}
 	rawStatus := firstJSONPath(parsed, "status", "state")
+	if alias := firstJSONPath(parsed, "state"); alias != "" && media.NormalizeTaskState(alias) != media.NormalizeTaskState(rawStatus) {
+		return TaskStatus{}, fmt.Errorf("bfl-flux: conflicting task states")
+	}
 	state := media.NormalizeTaskState(rawStatus)
 	st := TaskStatus{
 		TaskID:    taskID,
 		State:     state,
 		Error:     firstJSONPath(parsed, "error", "error.message"),
-		RequestID: firstJSONPath(parsed, "id", "request_id"),
+		RequestID: firstJSONPath(parsed, "request_id", "data.request_id"),
 		RawStatus: rawStatus,
 	}
 	imageURL := firstJSONPath(parsed, "result.sample", "result.image", "result.url", "image_url", "url")
-	if state == media.TaskSucceeded && imageURL != "" {
+	if state == media.TaskSucceeded {
+		if strings.TrimSpace(imageURL) == "" {
+			return TaskStatus{}, fmt.Errorf("bfl-flux: missing image in successful response")
+		}
 		st.Result = &Result{
 			Provider:  p.Name(),
 			Model:     model,

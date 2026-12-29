@@ -1,7 +1,7 @@
 // Package imagegen 提供文本到图像生成能力。
 //
 // 定义 Provider 接口，支持多种图像生成 Provider 接入：
-//   - OpenAI DALL-E (DALL·E 3 / DALL·E 2)
+//   - OpenAI GPT Image
 //   - 智谱 CogView (CogView-4 / CogView-3-Plus)
 //   - 兼容协议（Stability、Flux、自托管）可后续扩展
 //
@@ -26,21 +26,21 @@ type Provider interface {
 	Name() string
 	// Generate 生成图像
 	Generate(ctx context.Context, req Request) (*Result, error)
-	// SupportedModels 返回该 Provider 支持的模型 ID 列表（如 ["dall-e-3", "dall-e-2"]）
+	// SupportedModels 返回该 Provider 支持的模型 ID 列表（如 ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"]）
 	SupportedModels() []string
 }
 
 // Request 图像生成请求。
 type Request struct {
-	Model    string `json:"model"`               // 模型 ID（如 "dall-e-3"、"cogview-4"）
+	Model    string `json:"model"`               // 模型 ID（如 "gpt-image-2.6-flare"、"cogview-4"）
 	Prompt   string `json:"prompt"`              // 提示词（必填）
 	Negative string `json:"negative,omitempty"`  // 反向提示词（部分 Provider 支持）
 	ImageURL string `json:"image_url,omitempty"` // 参考图 / 图生图输入（部分 Provider 支持）
 	Size     string `json:"size,omitempty"`      // 尺寸 "1024x1024" / "1792x1024" 等
 	Ratio    string `json:"ratio,omitempty"`     // 画幅 "1:1" / "16:9" / "9:16" 等
 	N        int    `json:"n,omitempty"`         // 张数，默认 1
-	Style    string `json:"style,omitempty"`     // "vivid" / "natural"（DALL-E 3）
-	Quality  string `json:"quality,omitempty"`   // "standard" / "hd"（DALL-E 3）
+	Style    string `json:"style,omitempty"`     // "vivid" / "natural"（兼容接口）
+	Quality  string `json:"quality,omitempty"`   // "standard" / "hd"（兼容接口）
 	UserID   string `json:"user,omitempty"`      // 终端用户标识（合规追踪）
 
 	// Seed 随机种子，用于复现同一结果（SD / Flux / CogView 等支持；0=不指定）。

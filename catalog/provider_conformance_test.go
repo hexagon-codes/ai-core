@@ -26,13 +26,23 @@ func TestNewProvidersExposeCapabilities(t *testing.T) {
 	}
 
 	providers := []capabilityProvider{
+		imagegen.NewOpenAIImages("key", imagegen.NativeOptions{}).(capabilityProvider),
+		imagegen.NewSeedream("key", imagegen.NativeOptions{}).(capabilityProvider),
+		imagegen.NewGeminiImage("key", imagegen.NativeOptions{}).(capabilityProvider),
+		imagegen.NewQwenImage("key", imagegen.NativeOptions{}).(capabilityProvider),
+		videogen.NewWan("key", videogen.NativeOptions{}).(capabilityProvider),
+		videogen.NewGeminiOmni("key", videogen.NativeOptions{}).(capabilityProvider),
+		videogen.NewRunway("key", videogen.NativeOptions{}).(capabilityProvider),
 		doubaoCN,
 		doubaoGlobal,
 		videogen.NewSeedanceCN("key").(capabilityProvider),
 		videogen.NewSeedanceGlobal("key").(capabilityProvider),
 		videogen.NewKling("token", "").(capabilityProvider),
 		videogen.NewVidu("key").(capabilityProvider),
-		videogen.NewVeo("key").(capabilityProvider),
+		videogen.NewGrok("key", videogen.NativeOptions{}).(capabilityProvider),
+		videogen.NewHailuo("key", videogen.NativeOptions{}).(capabilityProvider),
+		videogen.NewHappyHorse("key", videogen.NativeOptions{}).(capabilityProvider),
+		imagegen.NewGrok("key", imagegen.NativeOptions{}).(capabilityProvider),
 		videogen.NewMidjourneyCompatible("key", "https://example.com").(capabilityProvider),
 		imagegen.NewFlux("key").(capabilityProvider),
 		imagegen.NewMidjourneyCompatible("key", "https://example.com").(capabilityProvider),
@@ -81,4 +91,18 @@ func hasFeature(rows []catalog.Capability, feature string) bool {
 		}
 	}
 	return false
+}
+
+func TestMediaDeclarationScope(t *testing.T) {
+	for _, p := range []capabilityProvider{
+		imagegen.NewOpenAIImages("key", imagegen.NativeOptions{BaseURL: "https://example.invalid"}).(capabilityProvider),
+		imagegen.NewFlux("key", imagegen.FluxWithBaseURL("https://example.invalid")),
+		videogen.NewSeedanceCN("key", videogen.SeedanceWithBaseURL("https://example.invalid")).(capabilityProvider),
+	} {
+		for _, row := range p.Capabilities() {
+			if row.OfficialAPI {
+				t.Fatal("自定义端点错误标为厂商官方端点", row.Model)
+			}
+		}
+	}
 }

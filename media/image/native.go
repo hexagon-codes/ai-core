@@ -19,8 +19,8 @@ import (
 	"github.com/hexagon-codes/ai-core/transport"
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
-	"github.com/volcengine/volcengine-go-sdk/service/arkruntime"
-	ark "github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
+	"github.com/volcengine/ark-runtime-go/arkruntime"
+	ark "github.com/volcengine/ark-runtime-go/arkruntime/model/images"
 	"google.golang.org/genai"
 )
 
@@ -53,11 +53,37 @@ func (p *nativeImage) configure(opts NativeOptions) Provider {
 	return p
 }
 
+func gptImageModels() []string {
+	return []string{"gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2"}
+}
+
 // NewOpenAIImages 使用官方 Images SDK。兼容端点仍可独立使用 NewOpenAICompatible。
 func NewOpenAIImages(key string, opts NativeOptions) Provider {
 	return (&nativeImage{name: "openai-images", key: key, official: DefaultOpenAIBaseURL,
 		source: "https://developers.openai.com/api/docs/guides/image-generation",
-		models: []string{"gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2"}, generate: generateGPTImage}).configure(opts)
+		models: gptImageModels(), generate: generateGPTImage}).configure(opts)
+}
+
+// NewGrok 按 xAI 文档使用兼容的 OpenAI Images SDK，画幅和清晰度通过供应商扩展字段传递。
+func NewGrok(key string, opts NativeOptions) Provider {
+	return (&nativeImage{name: "xai-grok-image", key: key, official: "https://api.grok.com/v1",
+		source: "https://docs.grok.com/developers/model-capabilities/images/generation",
+		models: []string{"grok-imagine-image-2.0"}, generate: generateGrokImage}).configure(opts)
+}
+
+func generateGrokImage(ctx context.Context, p *nativeImage, c *http.Client, r Request) (*Result, error) {
+	if r.ImageURL != "" || r.Quality != "" || r.Seed != 0 || r.UserID != "" {
+		return nil, errors.New("image: unsupported Grok generation options")
+	}
+	var opts []option.RequestOption
+	if r.Ratio != "" {
+		opts = append(opts, option.WithJSONSet("aspect_ratio", r.Ratio))
+	}
+	if r.Size != "" {
+		opts = append(opts, option.WithJSONSet("resolution", strings.ToLower(r.Size)))
+	}
+	params := openai.ImageGenerateParams{Model: openai.ImageModel(r.Model), Prompt: r.Prompt, N: openai.Int(int64(r.N)), ResponseFormat: openai.ImageGenerateParamsResponseFormat(r.ResponseFormat)}
+	return sendImageSDK(ctx, p, c, params, opts...)
 }
 
 // NewGeminiImage 使用 Gemini 原生多模态生成。BaseURL 不含 API 版本。
@@ -79,8 +105,8 @@ func (p *nativeImage) SupportedModels() []string { return slices.Clone(p.models)
 func (p *nativeImage) Capabilities() []catalog.Capability {
 	out := make([]catalog.Capability, 0, len(p.models))
 	for _, m := range p.models {
-		row := catalog.Capability{Provider: p.name, Model: m, Name: m, Modality: catalog.ModalityImage, OfficialAPI: p.base == p.official, Source: p.source, Evidence: "declared"}
-		if p.name == "doubao-seedream-cn" {
+		row := catalog.Capability{Provider: p.name, Model: m, Name: m, Modality: catalog.ModalityImage, OfficialAPI: p.official != "" && p.base == p.official, Source: p.source, Evidence: "declared"}
+		if p.name == "doubao-seedream-cn" || p.name == "dashscope-qwen-image" {
 			row.Features = []string{catalog.FeatureReferenceImage}
 		}
 		out = append(out, row)
@@ -141,7 +167,7 @@ func (p *nativeImage) Generate(ctx context.Context, r Request) (*Result, error) 
 	if strings.TrimSpace(p.key) == "" || strings.TrimSpace(r.Prompt) == "" || !slices.Contains(p.models, r.Model) || r.N < 1 {
 		return nil, fmt.Errorf("%s: invalid image request", p.name)
 	}
-	if r.Negative != "" || r.CallbackURL != "" || len(r.Extra) > 0 || r.Style != "" {
+	if (r.Negative != "" && p.name != "dashscope-qwen-image") || r.CallbackURL != "" || len(r.Extra) > 0 || r.Style != "" {
 		return nil, fmt.Errorf("%s: unsupported image options", p.name)
 	}
 	dispatch := &imageDispatch{p: p}
@@ -182,12 +208,17 @@ func generateGPTImage(ctx context.Context, p *nativeImage, c *http.Client, r Req
 	if r.ImageURL != "" || r.Seed != 0 || r.Ratio != "" || r.ResponseFormat != "" && r.ResponseFormat != "b64_json" {
 		return nil, errors.New("image: unsupported GPT Image generation options")
 	}
-	service := openai.NewImageService(option.WithAPIKey(p.key), option.WithBaseURL(p.base), option.WithHTTPClient(c), option.WithMaxRetries(0))
+
 	params := openai.ImageGenerateParams{Model: openai.ImageModel(r.Model), Prompt: r.Prompt, N: openai.Int(int64(r.N)), Quality: openai.ImageGenerateParamsQuality(r.Quality), Size: openai.ImageGenerateParamsSize(r.Size)}
 	if r.UserID != "" {
 		params.User = openai.String(r.UserID)
 	}
-	res, err := service.Generate(ctx, params)
+	return sendImageSDK(ctx, p, c, params)
+}
+
+func sendImageSDK(ctx context.Context, p *nativeImage, c *http.Client, params openai.ImageGenerateParams, opts ...option.RequestOption) (*Result, error) {
+	service := openai.NewImageService(option.WithAPIKey(p.key), option.WithBaseURL(p.base), option.WithHTTPClient(c), option.WithMaxRetries(0))
+	res, err := service.Generate(ctx, params, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +227,14 @@ func generateGPTImage(ctx context.Context, p *nativeImage, c *http.Client, r Req
 	}
 	out := &Result{Created: res.Created}
 	for _, item := range res.Data {
-		out.Images = append(out.Images, Image{URL: item.URL, B64JSON: item.B64JSON, RevisedPrompt: item.RevisedPrompt})
+		// 逐张型号是兼容端点的扩展回显，不允许用请求或整包型号填充缺失项。
+		var reported string
+		if field, ok := item.JSON.ExtraFields["model"]; ok {
+			if err := json.Unmarshal([]byte(field.Raw()), &reported); err != nil {
+				return nil, errors.New("image: invalid item model")
+			}
+		}
+		out.Images = append(out.Images, Image{ReportedModel: reported, URL: item.URL, B64JSON: item.B64JSON, RevisedPrompt: item.RevisedPrompt})
 	}
 	return out, nil
 }
@@ -234,37 +272,32 @@ func generateSeedream(ctx context.Context, p *nativeImage, c *http.Client, r Req
 	if r.N != 1 || r.Quality != "" || r.Ratio != "" || r.UserID != "" || r.Seed != 0 {
 		return nil, errors.New("image: unsupported Seedream generation options")
 	}
-	client := arkruntime.NewClientWithApiKey(p.key, arkruntime.WithBaseUrl(p.base), arkruntime.WithHTTPClient(c), arkruntime.WithRetryTimes(0), arkruntime.WithTimeout(p.timeout))
-	in := ark.GenerateImagesRequest{Model: r.Model, Prompt: r.Prompt}
+	client := arkruntime.NewVolcClientWithApiKey(p.key, arkruntime.WithBaseUrl(p.base), arkruntime.WithHTTPClient(c), arkruntime.WithRetryTimes(0), arkruntime.WithTimeout(p.timeout))
+	in := ark.CreateImageGenerationRequest{Model: r.Model, Prompt: ark.NewOptString(r.Prompt)}
 	if r.Size != "" {
-		in.Size = &r.Size
+		in.Size = ark.NewOptString(r.Size)
 	}
 	if r.ResponseFormat != "" {
-		in.ResponseFormat = &r.ResponseFormat
+		in.ResponseFormat = ark.NewOptResponseFormat(ark.ResponseFormat(r.ResponseFormat))
 	}
 	if r.ImageURL != "" {
-		in.Image = r.ImageURL
+		in.Image = ark.NewOptCreateImageGenerationRequestImage(ark.NewStringCreateImageGenerationRequestImage(r.ImageURL))
 	}
-	res, err := client.GenerateImages(ctx, in)
+	res, err := client.GenerateImages(ctx, &in)
 	if err != nil {
 		return nil, err
 	}
-	if res.Error != nil {
+	if res == nil || res.Error.IsSet() {
 		return nil, errors.New("image: unsuccessful Seedream result")
 	}
 	out := &Result{ReportedModel: res.Model, Created: res.Created}
 	for _, item := range res.Data {
-		if item == nil {
-			return nil, errors.New("image: missing Seedream item")
+		if item.Error.IsSet() {
+			return nil, errors.New("image: unsuccessful Seedream item")
 		}
-		var im Image
-		if item.Url != nil {
-			im.URL = *item.Url
-		}
-		if item.B64Json != nil {
-			im.B64JSON = *item.B64Json
-		}
-		out.Images = append(out.Images, im)
+		url, _ := item.URL.Get()
+		b64, _ := item.B64JSON.Get()
+		out.Images = append(out.Images, Image{URL: url, B64JSON: b64})
 	}
 	return out, nil
 }

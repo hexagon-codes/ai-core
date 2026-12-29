@@ -4,7 +4,7 @@
 // 语音 STT/TTS、语音对话等。不同上游的关键差异在于"同步返回 vs 长任务轮询"，
 // 本包用统一的任务模型（Submit→Poll）+ 同步包装（WaitFor）抹平这一差异：
 //
-//   - 异步 Provider（视频 / Sora / Veo 等长任务）实现 Submit→Poll；
+//   - 异步 Provider（视频生成等长任务）实现 Submit→Poll；
 //   - 调用方需要阻塞式结果时用 WaitFor 做同步包装，无需自己写轮询循环；
 //   - 同步 Provider（DALL-E 等即时返回）直接返回结果，无需任务。
 //
@@ -70,11 +70,12 @@ func NormalizeTaskState(status string) TaskState {
 	switch normalized {
 	case "queued", "queueing", "submitted", "pending", "created":
 		return TaskQueued
-	case "running", "processing", "generating", "in_progress", "request_moderated":
+		// 查无记录不能证明任务已停止。保留查证责任，不据此产生失败终态。
+	case "running", "processing", "generating", "in_progress", "request_moderated", "task_not_found", "not_found":
 		return TaskRunning
 	case "succeeded", "success", "succeed", "completed", "done", "ready":
 		return TaskSucceeded
-	case "failed", "fail", "error", "content_moderated", "task_not_found", "not_found":
+	case "failed", "fail", "error", "content_moderated":
 		return TaskFailed
 	case "cancelled", "canceled":
 		return TaskCancelled

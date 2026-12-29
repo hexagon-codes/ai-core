@@ -37,6 +37,7 @@ type Request struct {
 	Headers        map[string]string
 	NetworkPolicy  *NetworkPolicy
 	ExpectedCode   int
+	Accept202      bool // 仅在供应商协议明确允许异步响应时额外接受 202，调用方仍须验证回执。
 	Timeout        time.Duration
 	StreamIdle     time.Duration
 	Retry          RetryPolicy
@@ -226,7 +227,7 @@ func Do(ctx context.Context, cfg Request) (*http.Response, error) {
 			return nil, requestError(cfg, bodyPreview, bodyPreviewTruncated, blockedHeaders, elapsed, err)
 		}
 
-		if resp.StatusCode != expectedCode {
+		if resp.StatusCode != expectedCode && !(cfg.Accept202 && resp.StatusCode == http.StatusAccepted) {
 			body, truncated, readErr := readLimited(resp.Body, limitOrDefault(cfg.ErrorBodyLimit, DefaultErrorBodyLimit))
 			_ = resp.Body.Close()
 			providerErr := statusError(cfg, method, bodyPreview, bodyPreviewTruncated, blockedHeaders, elapsed, resp, body, truncated, readErr)

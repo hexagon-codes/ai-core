@@ -1,7 +1,6 @@
 package video
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"github.com/hexagon-codes/ai-core/catalog"
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
+	"github.com/hexagon-codes/ai-core/media/internal/taskref"
 	"github.com/hexagon-codes/ai-core/transport"
 	"github.com/hexagon-codes/toolkit/net/httpx"
 )
@@ -74,6 +74,8 @@ func newSeedance(name string, region SeedanceRegion, apiKey string, opts ...Seed
 	models := []string{
 		"doubao-seedance-2-0-260128",
 		"doubao-seedance-2-0-fast-260128",
+		"doubao-seedance-2-6-261215",
+		"doubao-seedance-2-0-mini-260615",
 		"doubao-seedance-1-0-pro-250528",
 		"doubao-seedance-1-0-lite-t2v-250428",
 		"doubao-seedance-1-0-lite-i2v-250428",
@@ -172,20 +174,14 @@ func (p *seedanceProvider) Capabilities() []catalog.Capability {
 			Features:    []string{catalog.FeatureAsyncTask, catalog.FeatureImageInput, catalog.FeatureAudioOutput, catalog.FeatureCallback, "region:" + string(p.region)},
 			Async:       true,
 			Stable:      true,
-			OfficialAPI: true,
+			OfficialAPI: p.officialEndpoint(),
 			Source:      "https://docs.byteplus.com/en/docs/ModelArk/1520757",
 		})
+		if p.region == SeedanceRegionCN {
+			rows[len(rows)-1].Source = "https://docs.volcengine.com/docs/ark/create-video-generation-task-api"
+		}
 	}
 	return rows
-}
-
-// 数值任务号是标识符，不能先转为浮点数。保留原始数字，兼容嵌套响应和字符串任务号。
-type seedanceResponse map[string]any
-
-func (r *seedanceResponse) UnmarshalJSON(raw []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	return decoder.Decode((*map[string]any)(r))
 }
 
 func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, error) {
@@ -195,6 +191,12 @@ func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, err
 	model := req.Model
 	if model == "" && len(p.models) > 0 {
 		model = p.models[0]
+	}
+	if len(req.ReferenceImages) > 0 && (req.ImageURL != "" || req.EndImageURL != "") {
+		return "", fmt.Errorf("seedance: conflicting images")
+	}
+	if p.officialEndpoint() {
+		return p.submitArk(ctx, model, req)
 	}
 	body := map[string]any{
 		"model":   model,
@@ -233,7 +235,7 @@ func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, err
 	if err != nil {
 		return "", fmt.Errorf("%s: marshal submit request: %w", p.name, err)
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  p.name,
 		Action:    "video.submit",
 		Method:    http.MethodPost,
@@ -257,11 +259,14 @@ func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, err
 	}
 	defer resp.Body.Close()
 
-	var parsed seedanceResponse
+	var parsed taskref.Response
 	if err := decodeVideoJSON(resp.Body, &parsed); err != nil {
 		return "", fmt.Errorf("%s: decode submit response: %w", p.name, err)
 	}
-	taskID := firstJSONPath(parsed, "id", "task_id", "data.id", "data.task_id")
+	taskID, err := parsed.ID("")
+	if err != nil {
+		return "", err
+	}
 	if taskID == "" {
 		return "", fmt.Errorf("%s: submit response missing task id", p.name)
 	}
@@ -271,6 +276,12 @@ func (p *seedanceProvider) Submit(ctx context.Context, req Request) (string, err
 func (p *seedanceProvider) Poll(ctx context.Context, taskID string) (TaskStatus, error) {
 	if p.apiKey == "" {
 		return TaskStatus{}, fmt.Errorf("%s: 未配置 API Key", p.name)
+	}
+	if strings.TrimSpace(taskID) == "" {
+		return TaskStatus{}, fmt.Errorf("%s: original task required", p.name)
+	}
+	if p.officialEndpoint() {
+		return p.pollArk(ctx, taskID)
 	}
 	resp, err := transport.Do(ctx, transport.Request{
 		Provider:  p.name,
@@ -296,11 +307,14 @@ func (p *seedanceProvider) Poll(ctx context.Context, taskID string) (TaskStatus,
 	if len(body) > 4<<20 {
 		return TaskStatus{}, fmt.Errorf("%s: poll response exceeds %d bytes", p.name, 4<<20)
 	}
-	var parsed seedanceResponse
+	var parsed taskref.Response
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return TaskStatus{}, fmt.Errorf("%s: decode poll response: %w", p.name, err)
 	}
 
+	if _, err = parsed.ID(taskID); err != nil {
+		return TaskStatus{}, err
+	}
 	// 同一任务的别名字段可以有不同拼写，但不能从互斥状态中任选一个作为终态。
 	var rawStatus string
 	for _, path := range []string{"status", "task_status", "data.status", "data.task_status"} {
@@ -325,6 +339,9 @@ func (p *seedanceProvider) Poll(ctx context.Context, taskID string) (TaskStatus,
 		"result.video_url",
 		"video_url",
 	)
+	if state == media.TaskSucceeded && strings.TrimSpace(videoURL) == "" {
+		return TaskStatus{}, fmt.Errorf("%s: missing video in successful response", p.name)
+	}
 	coverURL := firstJSONPath(parsed, "content.cover_url", "data.content.cover_url", "cover_url")
 	errorMessage := firstJSONPath(parsed, "error.message", "data.error.message", "message")
 	model := firstJSONPath(parsed, "model", "data.model")
@@ -359,6 +376,9 @@ func (p *seedanceProvider) content(req Request) []map[string]any {
 	}
 	if strings.TrimSpace(req.EndImageURL) != "" {
 		content = append(content, map[string]any{"type": "image_url", "role": "last_frame", "image_url": map[string]any{"url": req.EndImageURL}})
+	}
+	for _, link := range req.ReferenceImages {
+		content = append(content, map[string]any{"type": "image_url", "role": "reference_image", "image_url": map[string]any{"url": link}})
 	}
 	return content
 }

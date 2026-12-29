@@ -108,7 +108,7 @@ func (s *AzureSTT) Transcribe(ctx context.Context, audio []byte, opts Transcribe
 	case "flac":
 		contentType = "audio/flac"
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  s.Name(),
 		Action:    "transcribe",
 		Method:    http.MethodPost,
@@ -287,7 +287,7 @@ func (t *AzureTTS) Synthesize(ctx context.Context, text string, opts SynthesizeO
 	case FormatOGG:
 		outputFormat = "ogg-16khz-16bit-mono-opus"
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  t.Name(),
 		Action:    "synthesize",
 		Method:    http.MethodPost,

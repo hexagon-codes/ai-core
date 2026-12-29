@@ -144,7 +144,7 @@ func (t *MiniMaxTTS) Synthesize(ctx context.Context, text string, opts Synthesiz
 	payload, _ := json.Marshal(body)
 
 	url := fmt.Sprintf("%s/v1/t2a_v2?GroupId=%s", strings.TrimRight(t.baseURL, "/"), t.groupID)
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  t.Name(),
 		Action:    "synthesize",
 		Method:    http.MethodPost,

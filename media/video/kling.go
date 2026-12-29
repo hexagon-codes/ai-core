@@ -47,7 +47,7 @@ func NewKling(accessKey, secretKey string, opts ...KlingOption) Provider {
 		accessKey: accessKey,
 		secretKey: secretKey,
 		baseURL:   defaultKlingBase,
-		models:    []string{"kling-v3", "kling-v2-1-master", "kling-v1-6", "kling-v1"},
+		models:    []string{"kling-v3", "kling-4.0", "kling-v2-6", "kling-v2-5-turbo", "kling-v2-1-master", "kling-v1-6", "kling-v1"},
 		httpc:     httpx.MustNewRawClient(httpx.WithResponseHeaderTimeout(120 * time.Second)),
 		timeout:   60 * time.Second,
 		now:       time.Now,
@@ -118,7 +118,7 @@ func (p *klingProvider) Capabilities() []catalog.Capability {
 			Features:    []string{catalog.FeatureAsyncTask, catalog.FeatureImageInput, catalog.FeatureNegativePrompt, catalog.FeatureCallback},
 			Async:       true,
 			Stable:      true,
-			OfficialAPI: true,
+			OfficialAPI: p.baseURL == defaultKlingBase,
 			Source:      "https://kling.ai/document-api",
 		})
 	}
@@ -133,15 +133,21 @@ func (p *klingProvider) Submit(ctx context.Context, req Request) (string, error)
 	if model == "" && len(p.models) > 0 {
 		model = p.models[0]
 	}
-	kind := "text2video"
-	body := map[string]any{
-		"model_name": model,
-		"prompt":     req.Prompt,
+	if len(req.ReferenceImages) > 0 {
+		return "", fmt.Errorf("kling: reference images require an omni operation")
 	}
+	if model == "kling-4.0" {
+		return p.submit4(ctx, req)
+	}
+	kind := "text2video"
+	// 扩展参数只补充未显式指定的选项。任务关联号和已冻结的输入不能被它改写。
+	body := make(map[string]any, len(req.Extra)+2)
+	mergeExtra(body, req.Extra)
+	body["model_name"] = model
+	body["prompt"] = req.Prompt
 	if req.ImageURL != "" {
 		kind = "image2video"
 		body["image"] = req.ImageURL
-		body["image_url"] = req.ImageURL
 	}
 	if req.EndImageURL != "" {
 		body["image_tail"] = req.EndImageURL
@@ -153,7 +159,7 @@ func (p *klingProvider) Submit(ctx context.Context, req Request) (string, error)
 		body["aspect_ratio"] = req.Ratio
 	}
 	if req.Duration > 0 {
-		body["duration"] = req.Duration
+		body["duration"] = fmt.Sprint(req.Duration)
 	}
 	if req.Quality != "" {
 		body["mode"] = req.Quality
@@ -164,23 +170,35 @@ func (p *klingProvider) Submit(ctx context.Context, req Request) (string, error)
 	if req.IdempotencyKey != "" {
 		body["external_task_id"] = req.IdempotencyKey
 	}
-	mergeExtra(body, req.Extra)
+	if req.GenerateAudio != nil || req.WithAudio {
+		sound := "on"
+		if req.GenerateAudio != nil && !*req.GenerateAudio {
+			sound = "off"
+		}
+		body["sound"] = sound
+	}
 
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return "", fmt.Errorf("kling: marshal submit request: %w", err)
 	}
+	return p.submitTask(ctx, kind, p.baseURL+"/videos/"+url.PathEscape(kind), payload)
+}
+
+func (p *klingProvider) submitTask(ctx context.Context, kind, endpoint string, payload []byte) (string, error) {
+	// external_task_id 用于查询关联，本身不能证明上游具有幂等保证。
+	ctx = transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent)
 	resp, err := transport.Do(ctx, transport.Request{
 		Provider:  p.Name(),
 		Action:    "video.submit",
 		Method:    http.MethodPost,
-		URL:       p.baseURL + "/videos/" + url.PathEscape(kind),
+		URL:       endpoint,
 		Body:      payload,
 		Client:    p.httpc,
 		Transport: p.transport,
 		Headers:   p.headers,
 		Timeout:   p.timeout,
-		Retry:     media.SubmitRetryPolicy(req.IdempotencyKey),
+		Retry:     transport.RetryPolicy{MaxAttempts: 1},
 		SetHeaders: func(r *http.Request) {
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Authorization", "Bearer "+p.token())
@@ -194,7 +212,13 @@ func (p *klingProvider) Submit(ctx context.Context, req Request) (string, error)
 	if err := decodeVideoJSON(resp.Body, &parsed); err != nil {
 		return "", fmt.Errorf("kling: decode submit response: %w", err)
 	}
+	if code := firstJSONPath(parsed, "code"); code != "" && code != "0" {
+		return "", fmt.Errorf("kling: upstream rejected submission")
+	}
 	taskID := firstJSONPath(parsed, "data.task_id", "task_id", "id")
+	if kind == "kling4" {
+		taskID = firstJSONPath(parsed, "data.id")
+	}
 	if taskID == "" {
 		return "", fmt.Errorf("kling: submit response missing task id")
 	}
@@ -207,11 +231,19 @@ func (p *klingProvider) Poll(ctx context.Context, taskID string) (TaskStatus, er
 		kind = "text2video"
 		rawID = taskID
 	}
+	if strings.TrimSpace(rawID) == "" {
+		return TaskStatus{}, fmt.Errorf("kling: missing original task ID")
+	}
+	endpoint := p.baseURL + "/videos/" + url.PathEscape(kind) + "/" + url.PathEscape(rawID)
+	if kind == "kling4" {
+		endpoint = strings.TrimSuffix(p.baseURL, "/v1") + "/tasks?task_ids=" + url.QueryEscape(rawID)
+	}
 	resp, err := transport.Do(ctx, transport.Request{
 		Provider:  p.Name(),
 		Action:    "video.poll",
+		Retry:     transport.RetryPolicy{MaxAttempts: 1},
 		Method:    http.MethodGet,
-		URL:       p.baseURL + "/videos/" + url.PathEscape(kind) + "/" + url.PathEscape(rawID),
+		URL:       endpoint,
 		Client:    p.httpc,
 		Transport: p.transport,
 		Headers:   p.headers,
@@ -228,21 +260,117 @@ func (p *klingProvider) Poll(ctx context.Context, taskID string) (TaskStatus, er
 	if err := decodeVideoJSON(resp.Body, &parsed); err != nil {
 		return TaskStatus{}, fmt.Errorf("kling: decode poll response: %w", err)
 	}
+	if code := firstJSONPath(parsed, "code"); code != "" && code != "0" {
+		return TaskStatus{}, fmt.Errorf("kling: query failed")
+	}
+	rid := firstJSONPath(parsed, "request_id", "data.request_id")
+	if rid == "" {
+		rid = llm.RequestIDFromHeader(resp.Header)
+	}
+	if kind == "kling4" {
+		return p.result4(parsed, taskID, rawID, rid)
+	}
+	if got := firstJSONPath(parsed, "data.task_id", "task_id"); got != "" && got != rawID {
+		return TaskStatus{}, fmt.Errorf("kling: conflicting task ID")
+	}
 	rawStatus := firstJSONPath(parsed, "data.task_status", "data.status", "task_status", "status")
+	if rawStatus == "" {
+		return TaskStatus{}, fmt.Errorf("kling: missing task state")
+	}
 	state := media.NormalizeTaskState(rawStatus)
-	return TaskStatus{
+	st := TaskStatus{
 		TaskID:    taskID,
 		Provider:  p.Name(),
 		Model:     firstJSONPath(parsed, "data.model_name", "data.model", "model_name", "model"),
-		Status:    statusString(state, rawStatus),
-		State:     state,
-		Done:      state.Terminal(),
-		VideoURL:  firstJSONPath(parsed, "data.task_result.videos.0.url", "data.task_result.video.url", "data.video_url", "url"),
 		CoverURL:  firstJSONPath(parsed, "data.task_result.videos.0.cover_image_url", "data.cover_url", "cover_url"),
 		Error:     firstJSONPath(parsed, "data.task_status_msg", "data.error.message", "error.message", "message"),
-		RequestID: firstJSONPath(parsed, "request_id", "data.request_id", "data.task_id"),
+		RequestID: rid,
 		RawStatus: rawStatus,
-	}, nil
+	}
+	return finishVideo(st, state, firstJSONPath(parsed, "data.task_result.videos.0.url", "data.task_result.video.url", "data.video_url", "url"))
+}
+
+// 4.0 将任务版本固定在引用中。重启后查询不依赖当前默认型号。
+func (p *klingProvider) submit4(ctx context.Context, r Request) (string, error) {
+	if r.ImageURL == "" && r.EndImageURL != "" || r.Negative != "" || r.Quality != "" || r.CallbackURL != "" || r.FPS != 0 || r.Size != "" || r.Seed != 0 || r.GenerateAudio != nil || r.WithAudio || r.UserID != "" || len(r.Extra) > 0 {
+		return "", fmt.Errorf("kling: unsupported 4.0 options")
+	}
+	action := "text-to-video"
+	body := map[string]any{}
+	settings := map[string]any{}
+	if r.Duration != 0 {
+		settings["duration"] = r.Duration
+	}
+	if r.Resolution != "" {
+		settings["resolution"] = strings.ToLower(r.Resolution)
+	}
+	if r.ImageURL != "" {
+		if r.Ratio != "" {
+			return "", fmt.Errorf("kling: frame determines aspect ratio")
+		}
+		action = "image-to-video"
+		items := []map[string]string{}
+		if r.Prompt != "" {
+			items = append(items, map[string]string{"type": "prompt", "text": r.Prompt})
+		}
+		items = append(items, map[string]string{"type": "first_frame", "url": r.ImageURL})
+		if r.EndImageURL != "" {
+			items = append(items, map[string]string{"type": "last_frame", "url": r.EndImageURL})
+		}
+		body["contents"] = items
+	} else {
+		body["prompt"] = r.Prompt
+		if r.Ratio != "" {
+			settings["aspect_ratio"] = r.Ratio
+		}
+	}
+	if len(settings) > 0 {
+		body["settings"] = settings
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return "", err
+	}
+	return p.submitTask(ctx, "kling4", strings.TrimSuffix(p.baseURL, "/v1")+"/"+action+"/kling-4.0", payload)
+}
+
+func (p *klingProvider) result4(parsed map[string]any, ref, id, rid string) (TaskStatus, error) {
+	items, ok := parsed["data"].([]any)
+	if !ok {
+		items = []any{parsed["data"]}
+	}
+	var selected map[string]any
+	for _, raw := range items {
+		item, ok := raw.(map[string]any)
+		if !ok || firstJSONPath(item, "id") != id {
+			continue
+		}
+		if selected != nil {
+			return TaskStatus{}, fmt.Errorf("kling: ambiguous task")
+		}
+		selected = item
+	}
+	if selected == nil {
+		return TaskStatus{}, fmt.Errorf("kling: task ID not in response")
+	}
+	st := TaskStatus{TaskID: ref, Provider: p.Name(), RequestID: rid, RawStatus: firstJSONPath(selected, "status")}
+	switch st.RawStatus {
+	case "submitted", "processing", "failed", "succeeded":
+	default:
+		return st, fmt.Errorf("kling: unconfirmed 4.0 status")
+	}
+	outputs, _ := selected["outputs"].([]any)
+	link := ""
+	for _, item := range outputs {
+		value, _ := item.(map[string]any)
+		if firstJSONPath(value, "type") == "video" {
+			if link != "" {
+				return st, fmt.Errorf("kling: ambiguous video output")
+			}
+			link = firstJSONPath(value, "url")
+		}
+	}
+	return finishVideo(st, media.NormalizeTaskState(st.RawStatus), link)
 }
 
 func (p *klingProvider) token() string {

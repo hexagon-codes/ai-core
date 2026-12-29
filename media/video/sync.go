@@ -26,6 +26,14 @@ func (s *Service) SubmitAndWait(ctx context.Context, providerName string, req Re
 	waitErr := media.WaitFor(ctx, pollInterval, func(ctx context.Context) (bool, error) {
 		st, perr := s.Poll(ctx, taskID)
 		if perr != nil {
+			// 保留上次成功取得的状态，仅补充本轮真实观察到的文件和请求标识。
+			if st.RequestID != "" {
+				last.RequestID = st.RequestID
+			}
+			if st.FileID != "" {
+				last.FileID = st.FileID
+				last.FileRequestID = st.FileRequestID
+			}
 			return false, perr
 		}
 		last = st

@@ -110,6 +110,9 @@ func (p *viduProvider) Capabilities() []catalog.Capability {
 }
 
 func (p *viduProvider) Submit(ctx context.Context, req Request) (string, error) {
+	if len(req.ReferenceImages) > 0 {
+		return "", fmt.Errorf("vidu: reference images are not supported by this adapter")
+	}
 	if p.apiKey == "" {
 		return "", fmt.Errorf("vidu: 未配置 API Key")
 	}
@@ -158,7 +161,7 @@ func (p *viduProvider) Submit(ctx context.Context, req Request) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("vidu: marshal submit request: %w", err)
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  p.Name(),
 		Action:    "video.submit",
 		Method:    http.MethodPost,

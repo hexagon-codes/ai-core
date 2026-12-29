@@ -16,7 +16,7 @@ import (
 // DefaultOpenAIBaseURL OpenAI 默认 endpoint（可被 Azure/智谱兼容 endpoint 覆盖）
 const DefaultOpenAIBaseURL = "https://api.openai.com/v1"
 
-// OpenAI 兼容协议 Provider（DALL-E / 智谱 CogView 等都走 OpenAI Images API 协议）。
+// 图片兼容协议 Provider，使用 OpenAI Images 的请求结构。
 type openAICompatProvider struct {
 	name    string        // 显示名（如 "openai-dalle"、"zhipu-cogview"）
 	baseURL string        // OpenAI Images endpoint base（如 https://api.openai.com/v1）
@@ -31,14 +31,12 @@ type openAICompatProvider struct {
 // OpenAICompatOption configures OpenAI-compatible image providers.
 type OpenAICompatOption func(*openAICompatProvider)
 
-// NewOpenAIDallE 创建 OpenAI DALL-E Provider。
-//
-// baseURL 为空时使用 DefaultOpenAIBaseURL。支持 dall-e-2 / dall-e-3 / gpt-image-1。
+// NewOpenAIDallE 保留已有构造入口，默认使用当前的 GPT Image 型号。
 func NewOpenAIDallE(apiKey, baseURL string) Provider {
 	return NewOpenAIDallEWithOptions(apiKey, baseURL)
 }
 
-// NewOpenAIDallEWithOptions 创建可配置的 OpenAI DALL-E Provider。
+// NewOpenAIDallEWithOptions 使用与原生 SDK 一致的图片目录，可显式配置兼容地址。
 func NewOpenAIDallEWithOptions(apiKey, baseURL string, opts ...OpenAICompatOption) Provider {
 	if baseURL == "" {
 		baseURL = DefaultOpenAIBaseURL
@@ -47,7 +45,7 @@ func NewOpenAIDallEWithOptions(apiKey, baseURL string, opts ...OpenAICompatOptio
 		name:    "openai-dalle",
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
-		models:  []string{"dall-e-3", "dall-e-2", "gpt-image-1"},
+		models:  gptImageModels(),
 		httpc:   http.DefaultClient,
 		timeout: 120 * time.Second, // 图像生成普遍较慢
 	}
@@ -218,7 +216,7 @@ func (p *openAICompatProvider) Generate(ctx context.Context, req Request) (*Resu
 	}
 
 	start := time.Now()
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  p.name,
 		Action:    "image.generate",
 		Method:    http.MethodPost,

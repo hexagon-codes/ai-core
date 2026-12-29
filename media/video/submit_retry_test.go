@@ -22,7 +22,7 @@ func newCountingFailServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 }
 
 // 无幂等键的任务创建 POST 属计费操作，5xx 语义二义（任务可能已建成计费），
-// 绝不能自动重试；带幂等键时上游可去重，维持 transport 默认重试。
+// 仅透传幂等键不足以证明可重放。只允许发出一次创建请求。
 func TestViduSubmitWithoutIdempotencyKeyDoesNotRetry(t *testing.T) {
 	srv, calls := newCountingFailServer(t)
 	p := NewVidu("key", ViduWithBaseURL(srv.URL))
@@ -34,20 +34,20 @@ func TestViduSubmitWithoutIdempotencyKeyDoesNotRetry(t *testing.T) {
 	}
 }
 
-func TestViduSubmitWithIdempotencyKeyKeepsDefaultRetry(t *testing.T) {
+func TestViduSubmitWithIdempotencyKeyDoesNotRetry(t *testing.T) {
 	srv, calls := newCountingFailServer(t)
 	p := NewVidu("key", ViduWithBaseURL(srv.URL))
 	if _, err := p.Submit(context.Background(), Request{Prompt: "city", IdempotencyKey: "task-42"}); err == nil {
 		t.Fatal("expected submit error")
 	}
-	if calls.Load() != 3 {
-		t.Fatalf("submit attempts = %d, want 3 (idempotency key set keeps default retry)", calls.Load())
+	if calls.Load() != 1 {
+		t.Fatalf("携带幂等键仍只能创建一次，实际 %d 次", calls.Load())
 	}
 }
 
-func TestVeoSubmitWithoutIdempotencyKeyDoesNotRetry(t *testing.T) {
+func TestGrokSubmitWithoutIdempotencyKeyDoesNotRetry(t *testing.T) {
 	srv, calls := newCountingFailServer(t)
-	p := NewVeo("key", VeoWithBaseURL(srv.URL))
+	p := NewGrok("key", NativeOptions{BaseURL: srv.URL})
 	if _, err := p.Submit(context.Background(), Request{Prompt: "ocean"}); err == nil {
 		t.Fatal("expected submit error")
 	}

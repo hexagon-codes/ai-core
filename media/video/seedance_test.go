@@ -58,7 +58,7 @@ func TestSeedanceGlobalSubmitPoll(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"cgt_123","status":"queued"}`))
 		case r.Method == http.MethodGet:
 			gotPollPath = r.URL.Path
-			_, _ = w.Write([]byte(`{"id":"req_1","model":"dreamina-seedance-2-0-260128","status":"succeeded","content":{"video_url":"https://cdn.example/video.mp4","cover_url":"https://cdn.example/cover.jpg"}}`))
+			_, _ = w.Write([]byte(`{"id":"cgt_123","request_id":"req_1","model":"dreamina-seedance-2-0-260128","status":"succeeded","content":{"video_url":"https://cdn.example/video.mp4","cover_url":"https://cdn.example/cover.jpg"}}`))
 		default:
 			t.Fatalf("unexpected method %s", r.Method)
 		}
@@ -88,7 +88,7 @@ func TestSeedanceGlobalSubmitPoll(t *testing.T) {
 	if gotAuth != "Bearer key" || !strings.HasPrefix(gotModel, "dreamina-seedance") {
 		t.Fatalf("auth/model mismatch auth=%q model=%q", gotAuth, gotModel)
 	}
-	if st.State != media.TaskSucceeded || !st.Done || st.VideoURL == "" || st.CoverURL == "" {
+	if st.RequestID != "req_1" || st.State != media.TaskSucceeded || !st.Done || st.VideoURL == "" || st.CoverURL == "" {
 		t.Fatalf("unexpected status: %+v", st)
 	}
 }
@@ -107,5 +107,26 @@ func TestSeedanceCapabilitiesAreRegional(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected cn region feature: %+v", rows[0].Features)
+	}
+}
+
+func TestSeedanceCompatiblePollIntegrity(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		invalid bool
+	}{
+		{`{"id":"another","status":"succeeded","video_url":"other"}`, true},
+		{`{"id":"same","data":{"task_id":"other"},"status":"running"}`, true},
+		{`{"id":"same","status":"succeeded"}`, true},
+		{`{"id":"same","status":"not_found"}`, false},
+		{`{"task_id":"same","status":"task_not_found"}`, false},
+	} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(tc.body)) }))
+		p := NewSeedanceCN("test", SeedanceWithBaseURL(ts.URL))
+		st, e := p.Poll(t.Context(), "same")
+		ts.Close()
+		if (e != nil) != tc.invalid || st.Done || st.State.Terminal() || st.VideoURL != "" {
+			t.Fatalf("错号、缺件或未查到任务不能交付或终止 %+v %v", st, e)
+		}
 	}
 }

@@ -154,7 +154,7 @@ func (t *ElevenLabsTTS) Synthesize(ctx context.Context, text string, opts Synthe
 	if opts.Format == FormatPCM {
 		requestURL += "?output_format=pcm_16000"
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  t.Name(),
 		Action:    "tts.synthesize",
 		Method:    http.MethodPost,

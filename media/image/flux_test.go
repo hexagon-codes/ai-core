@@ -50,3 +50,22 @@ func TestFluxSubmitPoll(t *testing.T) {
 		t.Fatalf("unexpected status: %+v", st)
 	}
 }
+
+func TestFluxOriginalIDAndRequiredAsset(t *testing.T) {
+	for _, item := range []struct {
+		reply string
+		ok    bool
+	}{
+		{`{"id":9007199254740993,"status":"Ready","result":{"sample":"a"}}`, true},
+		{`{"id":9007199254740992,"status":"Ready","result":{"sample":"b"}}`, false},
+		{`{"id":"9007199254740993","data":{"id":"another"},"status":"Ready","image_url":"b"}`, false},
+		{`{"id":"9007199254740993","status":"Ready"}`, false},
+	} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(item.reply)) }))
+		st, e := NewFlux("key", FluxWithBaseURL(ts.URL)).Poll(t.Context(), "flux-2-pro:9007199254740993")
+		ts.Close()
+		if item.ok != (e == nil) || item.ok != (st.Result != nil) {
+			t.Fatal("原任务或成片校验错误", item.reply, st, e)
+		}
+	}
+}

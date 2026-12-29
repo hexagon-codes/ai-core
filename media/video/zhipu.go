@@ -128,6 +128,9 @@ type zhipuPollResp struct {
 }
 
 func (z *zhipuCogVideoX) Submit(ctx context.Context, req Request) (string, error) {
+	if len(req.ReferenceImages) > 0 {
+		return "", fmt.Errorf("zhipu: reference images are not supported by this adapter")
+	}
 	if z.apiKey == "" {
 		return "", fmt.Errorf("zhipu-cogvideox: 未配置 API Key")
 	}
@@ -150,7 +153,7 @@ func (z *zhipuCogVideoX) Submit(ctx context.Context, req Request) (string, error
 		return "", fmt.Errorf("marshal: %w", err)
 	}
 
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  z.Name(),
 		Action:    "video.submit",
 		Method:    http.MethodPost,

@@ -179,7 +179,7 @@ func (s *OpenAISTT) Transcribe(ctx context.Context, audio []byte, opts Transcrib
 	_ = w.WriteField("response_format", "verbose_json")
 	w.Close()
 
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  s.Name(),
 		Action:    "stt.transcribe",
 		Method:    http.MethodPost,
@@ -350,7 +350,7 @@ func (t *OpenAITTS) Synthesize(ctx context.Context, text string, opts Synthesize
 		"speed":           speed,
 	})
 
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  t.Name(),
 		Action:    "tts.synthesize",
 		Method:    http.MethodPost,

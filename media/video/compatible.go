@@ -128,6 +128,9 @@ func (p *compatibleProvider) Capabilities() []catalog.Capability {
 }
 
 func (p *compatibleProvider) Submit(ctx context.Context, req Request) (string, error) {
+	if len(req.ReferenceImages) > 0 {
+		return "", fmt.Errorf("compatible: reference images are not supported by this adapter")
+	}
 	model := req.Model
 	if model == "" && len(p.cfg.Models) > 0 {
 		model = p.cfg.Models[0]
@@ -162,7 +165,7 @@ func (p *compatibleProvider) Submit(ctx context.Context, req Request) (string, e
 	if err != nil {
 		return "", fmt.Errorf("%s: marshal submit request: %w", p.cfg.Name, err)
 	}
-	resp, err := transport.Do(ctx, transport.Request{
+	resp, err := transport.Do(transport.WithOperationSafety(ctx, transport.OperationSafetyNonIdempotent), transport.Request{
 		Provider:  p.cfg.Name,
 		Action:    "video.submit",
 		Method:    http.MethodPost,
