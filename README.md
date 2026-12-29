@@ -31,7 +31,8 @@ go get github.com/hexagon-codes/ai-core@v0.3.1
 
 ## v0.3.1 候选变更
 
-- Toolkit 升至已发布的 v0.3.9，根模块统一最低 Go 1.27.5。
+- Toolkit 固定为最新已发布标签 `v0.3.9`，根模块统一最低 Go `1.27.5`。2026-12-30 核对远端 `main` 与该标签均指向 `ef2bb26194322601ea25366c163bec443577291f`，Go 模块的 `@latest` 与 `@main` 均解析为同一版本。
+- 正式依赖以 `GOWORK=off` 下的 `go.mod` 和 `go.sum` 为准。Toolkit 的 Redis 绝对截止时间和回填修复不会自动启用 ai-core 的新业务能力，接入范围见 [兼容性说明](COMPATIBILITY.md)。
 - 图像接入提供 OpenAI Images、Gemini Image、Seedream、Grok 和 Qwen Image，支持实例级 HTTP client、地址及超时配置。
 - 视频接入增加 Grok、Runway、Hailuo、Wan、HappyHorse 和 Gemini Omni，Seedance 官方地址使用 Ark SDK。媒体创建只发送一次，原任务引用用于后续轮询。
 - 路由区分未知价格与已核定免费价格，冻结请求的定价依据。模型自动映射不覆盖显式选择。

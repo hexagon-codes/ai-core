@@ -13,6 +13,8 @@ ai-core 是面向任意 Go 应用与 Agent 框架的开源 AI 基础能力库。
 ## 公开 API
 
 - 当前待发布版本为 **v0.3.1**，最低 Go **1.27.5**，依赖已发布的 Toolkit **v0.3.9**。发布基线为 `v0.3.0`，维护者在候选验证通过后手工创建新 tag。
+- Toolkit 版本核对日期为 **2026-12-30**。远端 `main` 与最新标签 `v0.3.9` 均对应 `ef2bb26194322601ea25366c163bec443577291f`，`go list -m` 查询 `@latest` 和 `@main` 得到同一版本。当前 `go.mod` 已固定该标签，`go.sum` 保留模块及模块文件的校验和，无需切换到伪版本或本机 `replace`。
+- Toolkit `v0.3.9` 包含 Redis 绝对截止时间、负缓存及旧回填处理、单容量队列和 ClickHouse 日志等变更。ai-core 当前直接使用的 Toolkit 能力包括 HTTP、重试、同步、本地缓存、日志和 ID。上述 Toolkit 新接口与修复只影响实际使用对应包的调用链，不据依赖升级宣称 ai-core 已接入 Redis 缓存或 ClickHouse。
 - Qdrant `Config.PayloadIndexes` 使用映射，视频 `TaskStatus.VideoBytes` 使用字节切片，相关结构体不能再用 `==` 进行整体比较。比较所需的业务字段或使用适当的逐字段比较。`VideoBytes` 不参与 JSON 序列化，调用方须先持久化实际产物。
 - 视频 `Service.Submit` 及图像异步提交的任务引用保持不透明，原样存储和回查。媒体创建即使附带 `IdempotencyKey` 也只发送一次，未知结果须根据原引用恢复，不自动重建任务。
 - 路由价格的 `PricingKnown` 表示已核定价格，允许明确零价。未知价格不满足显式成本预算；成本统计通过 `ActualCostKnown` 区分缺失依据与实际零费用。
@@ -39,7 +41,7 @@ ai-core 是面向任意 Go 应用与 Agent 框架的开源 AI 基础能力库。
 ## 2026-11-04 Schema 与流修复
 
 - `json:",string"` 数值字段带 `min`/`max` 时，`Schema.Of` 生成显式 `x-hexagon-string-number` 标记；Validator 只对带标记的字符串执行数值边界检查。普通 `type:string` 上的 `minimum`/`maximum` 保持 JSON Schema 注解语义，不再被误当字符串内数值约束。
-- 字符串数值约束通过编译器原生 vocabulary 扩展执行，与 `anyOf`/`oneOf`/`allOf`、条件及引用共同决议；`oneOf` 按包括数值约束在内的结果计算唯一匹配分支。文档内 `$id` 资源、相对引用、锚点及 `$dynamicRef` 由同一编译器处理，不另行重写引用或跳过无法独立编译的分支。signed 整数和带边界的浮点字符串遵循最低 Go 1.26.10 的 `json:",string"` 解码规则：接受合法前导零，但拒绝前导加号；数值比较仍保留原始字面精度。普通标准 Schema 的字符串不因 `minimum`/`maximum` 被改成数值字符串。
+- 字符串数值约束通过编译器原生 vocabulary 扩展执行，与 `anyOf`/`oneOf`/`allOf`、条件及引用共同决议；`oneOf` 按包括数值约束在内的结果计算唯一匹配分支。文档内 `$id` 资源、相对引用、锚点及 `$dynamicRef` 由同一编译器处理，不另行重写引用或跳过无法独立编译的分支。signed 整数和带边界的浮点字符串遵循最低 Go 1.27.5 的 `json:",string"` 解码规则，接受合法前导零，但拒绝前导加号；数值比较仍保留原始字面精度。普通标准 Schema 的字符串不因 `minimum`/`maximum` 被改成数值字符串。
 - `Copy` 的所有分支在源 EOF 时携带同一源关闭错误；`Collect` 不再把 `EOF + 清理失败` 当正常结束。`ForEach`/`Reduce` 在 ctx 取消时主动关闭源并返回取消原因，不无限阻塞，也不把取消伪装成 nil 成功。
 
 ## 精确Schema与合流适配

@@ -31,7 +31,8 @@ Use this command after the tag is published and verified through the public Go m
 
 ## v0.3.1 Candidate Changes
 
-- Upgrade Toolkit to the published v0.3.9 and require Go 1.27.5.
+- Pin Toolkit to the latest published tag, `v0.3.9`, and require Go `1.27.5`. Verified on 2026-12-30, the remote `main` branch and this tag both point to `ef2bb26194322601ea25366c163bec443577291f`. Go resolves both `@latest` and `@main` to this version.
+- Resolve release dependencies from `go.mod` and `go.sum` with `GOWORK=off`. Toolkit's Redis deadline and cache refill fixes do not automatically enable new ai-core features. See [compatibility details](COMPATIBILITY.md) for the integration scope.
 - Provide OpenAI Images, Gemini Image, Seedream, Grok and Qwen Image adapters with per-instance HTTP clients, endpoints and timeouts.
 - Add Grok, Runway, Hailuo, Wan, HappyHorse and Gemini Omni video adapters. Seedance uses the Ark SDK for official endpoints. Media creation sends once and preserves the original task reference for polling.
 - Distinguish unknown prices from confirmed free models and freeze pricing for each routing decision. Automatic model mapping preserves explicit selections.

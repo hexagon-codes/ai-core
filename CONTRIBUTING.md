@@ -12,6 +12,14 @@ ai-core 是面向任意 Go 应用与 Agent 框架的开源 AI 基础能力库，
 
 当前准备版本为 `v0.3.1`，最低 Go 为 `1.27.5`，Toolkit 固定为已发布的 `v0.3.9`。本库仅有根模块，先设置 `GOWORK=off`，避免本机父目录工作区将正式依赖替换成本地源码。
 
+2026-12-30 已核对 Toolkit 最新标签与远端 `main`，均为 `v0.3.9` 对应的提交 `ef2bb26194322601ea25366c163bec443577291f`。更新依赖时先比较已发布标签与默认分支，再固定可解析版本并核对校验和。相同版本无需制造版本变更。可使用以下命令独立核验，工具链沿用本节声明。
+
+```bash
+GOWORK=off GOTOOLCHAIN=go1.27.5 go list -m -json github.com/hexagon-codes/toolkit@latest
+GOWORK=off GOTOOLCHAIN=go1.27.5 go list -m -json github.com/hexagon-codes/toolkit@main
+GOWORK=off GOTOOLCHAIN=go1.27.5 go mod verify
+```
+
 提交前在最终工作区运行下面的 Verify 命令；这组检查与普通 PR 上的 `CI / Verify` 保持一致。先从 `go.mod` 选择工具链，再同时固定 `go` 和 `gofmt`，避免本机较新 Go 的行为掩盖最低支持版本的问题：
 
 ```bash
