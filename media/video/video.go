@@ -65,6 +65,8 @@ type ReportedUsage struct {
 
 // TaskStatus 任务状态。
 type TaskStatus struct {
+	// ReportedID 只记录查询响应实际回显的上游任务号，不包含实例或版本前缀。
+	ReportedID    string          `json:"reported_id,omitempty"`
 	TaskID        string          `json:"task_id"`
 	Provider      string          `json:"provider"`
 	Model         string          `json:"model"`
@@ -279,4 +281,21 @@ func (s *Service) Models() []string {
 		models = append(models, m)
 	}
 	return models
+}
+
+// OriginalID 在已注册实例内解析原引用，供网关绑定实际查询，不依赖 URL 格式。
+func (s *Service) OriginalID(ref string) (string, error) {
+	_, id, err := s.resolveByTaskID(ref)
+	return id, err
+}
+
+// UpstreamID 解开由适配器添加的版本或动作标识。轮询仍须保留完整的原引用。
+func UpstreamID(p Provider, ref string) string {
+	switch p.(type) {
+	case *hailuoProvider, *klingProvider:
+		if _, id, ok := strings.Cut(ref, ":"); ok {
+			return id
+		}
+	}
+	return ref
 }

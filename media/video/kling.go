@@ -290,13 +290,14 @@ func (p *klingProvider) Poll(ctx context.Context, taskID string) (TaskStatus, er
 	}
 	state := media.NormalizeTaskState(rawStatus)
 	st := TaskStatus{
-		TaskID:    taskID,
-		Provider:  p.Name(),
-		Model:     firstJSONPath(parsed, "data.model_name", "data.model", "model_name", "model"),
-		CoverURL:  firstJSONPath(parsed, "data.task_result.videos.0.cover_image_url", "data.cover_url", "cover_url"),
-		Error:     firstJSONPath(parsed, "data.task_status_msg", "data.error.message", "error.message", "message"),
-		RequestID: rid,
-		RawStatus: rawStatus,
+		TaskID:     taskID,
+		ReportedID: firstJSONPath(parsed, "data.task_id", "task_id"),
+		Provider:   p.Name(),
+		Model:      firstJSONPath(parsed, "data.model_name", "data.model", "model_name", "model"),
+		CoverURL:   firstJSONPath(parsed, "data.task_result.videos.0.cover_image_url", "data.cover_url", "cover_url"),
+		Error:      firstJSONPath(parsed, "data.task_status_msg", "data.error.message", "error.message", "message"),
+		RequestID:  rid,
+		RawStatus:  rawStatus,
 	}
 	return finishVideo(st, state, firstJSONPath(parsed, "data.task_result.videos.0.url", "data.task_result.video.url", "data.video_url", "url"))
 }
@@ -364,7 +365,7 @@ func (p *klingProvider) result4(parsed map[string]any, ref, id, rid string) (Tas
 	if selected == nil {
 		return TaskStatus{}, fmt.Errorf("kling: task ID not in response")
 	}
-	st := TaskStatus{TaskID: ref, Provider: p.Name(), RequestID: rid, RawStatus: firstJSONPath(selected, "status")}
+	st := TaskStatus{TaskID: ref, ReportedID: id, Provider: p.Name(), RequestID: rid, RawStatus: firstJSONPath(selected, "status")}
 	switch st.RawStatus {
 	case "submitted", "processing", "failed", "succeeded":
 	default:

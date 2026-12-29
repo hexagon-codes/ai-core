@@ -177,6 +177,7 @@ func (p *hailuoProvider) Poll(ctx context.Context, ref string) (TaskStatus, erro
 		if task == nil || string(task.ID) != id || task.Modality != "" && task.Modality != "video" {
 			return st, errors.New("hailuo: conflicting video task")
 		}
+		st.ReportedID = string(task.ID)
 		st.Model, st.RawStatus = task.Model, task.Status
 		st.Usage = task.Usage
 		if task.Resolution != "" || task.Ratio != "" {
@@ -203,6 +204,7 @@ func (p *hailuoProvider) Poll(ctx context.Context, ref string) (TaskStatus, erro
 	if string(result.TaskID) != id {
 		return st, errors.New("hailuo: conflicting task")
 	}
+	st.ReportedID = string(result.TaskID)
 	switch result.Status {
 	case "Preparing", "Queueing":
 		return finishVideo(st, media.TaskQueued, "")

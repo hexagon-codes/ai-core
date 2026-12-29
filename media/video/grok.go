@@ -104,7 +104,7 @@ func (p *grokProvider) Poll(ctx context.Context, id string) (TaskStatus, error) 
 	}
 	var reply grokVideoReply
 	rid, pending, e := p.exchange(ctx, "/videos/"+url.PathEscape(id), nil, &reply, true)
-	st := TaskStatus{TaskID: id, RequestID: rid, Provider: p.name, Model: reply.Model, RawStatus: reply.Status, Progress: reply.Progress}
+	st := TaskStatus{TaskID: id, ReportedID: reply.ID, RequestID: rid, Provider: p.name, Model: reply.Model, RawStatus: reply.Status, Progress: reply.Progress}
 	if e != nil {
 		return st, e
 	}
