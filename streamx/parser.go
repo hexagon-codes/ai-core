@@ -16,10 +16,11 @@ import (
 // 流结束标记为 "data: [DONE]"
 type OpenAIParser struct {
 	// 每个解析器只服务一次补全，正文与用量必须来自同一个响应。
-	responseID  string
-	choiceIndex int
-	hasChoice   bool
-	conflict    bool
+	responseID   string
+	choiceIndex  int
+	hasChoice    bool
+	conflict     bool
+	finishReason string
 	// ReasoningEvidence must come from the trusted, frozen provider route.
 	// Its zero value preserves legacy parsing and fails closed.
 	ReasoningEvidence ReasoningDisclosureEvidence
@@ -113,7 +114,20 @@ func (p *OpenAIParser) Parse(data []byte) (*Chunk, error) {
 		}
 		p.responseID = oai.ID
 	}
+	// 单答案聚合器不能从多个候选中擅自挑选。终态之后只接受用量或空的同态确认。
+	if len(oai.Choices) > 1 {
+		p.conflict = true
+	}
 	if len(oai.Choices) > 0 {
+		choice := oai.Choices[0]
+		if p.finishReason != "" {
+			d := choice.Delta
+			if choice.FinishReason != "" && choice.FinishReason != p.finishReason || d.Role != "" || d.Content != "" || d.Reasoning != "" || d.ReasoningContent != "" || len(d.ToolCalls) > 0 {
+				p.conflict = true
+			}
+		} else if choice.FinishReason != "" {
+			p.finishReason = choice.FinishReason
+		}
 		if p.hasChoice && p.choiceIndex != oai.Choices[0].Index {
 			p.conflict = true
 		}

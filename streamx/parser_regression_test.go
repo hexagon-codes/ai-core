@@ -39,3 +39,27 @@ func TestClaudeParserEmitsUsage(t *testing.T) {
 		t.Fatalf("message_delta usage = %+v", delta.Usage)
 	}
 }
+
+func TestOpenAIParserTerminalIsFinal(t *testing.T) {
+	first := []byte(`{"id":"a","choices":[{"index":0,"delta":{"content":"甲"},"finish_reason":"length"}]}`)
+	for _, tail := range []string{
+		`{"id":"a","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`{"id":"a","choices":[{"index":0,"delta":{"content":"乙"},"finish_reason":"length"}]}`,
+		`{"id":"a","choices":[{"index":0,"delta":{"tool_calls":[{"index":0}]}}]}`,
+		`{"id":"a","choices":[{"index":0},{"index":1}]}`,
+	} {
+		p := &OpenAIParser{}
+		if _, e := p.Parse(first); e != nil {
+			t.Fatal(e)
+		}
+		if chunk, e := p.Parse([]byte(tail)); e == nil || chunk != nil {
+			t.Fatal("冲突终态或补写内容被采纳", tail)
+		}
+	}
+	p := &OpenAIParser{}
+	for _, frame := range [][]byte{first, []byte(`{"id":"a","choices":[{"index":0,"finish_reason":"length"}]}`), []byte(`{"id":"a","choices":[],"usage":{"total_tokens":3}}`)} {
+		if _, e := p.Parse(frame); e != nil {
+			t.Fatal("合法重复确认或用量尾帧被拒", e)
+		}
+	}
+}
