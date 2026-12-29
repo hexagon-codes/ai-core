@@ -131,6 +131,9 @@ func (z *zhipuCogVideoX) Submit(ctx context.Context, req Request) (string, error
 	if len(req.ReferenceImages) > 0 {
 		return "", fmt.Errorf("zhipu: reference images are not supported by this adapter")
 	}
+	if req.EndImageURL != "" || req.Resolution != "" || req.GenerateAudio != nil {
+		return "", fmt.Errorf("zhipu: unsupported frame, resolution or audio control")
+	}
 	if z.apiKey == "" {
 		return "", fmt.Errorf("zhipu-cogvideox: 未配置 API Key")
 	}
@@ -188,6 +191,9 @@ func (z *zhipuCogVideoX) Submit(ctx context.Context, req Request) (string, error
 }
 
 func (z *zhipuCogVideoX) Poll(ctx context.Context, taskID string) (TaskStatus, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return TaskStatus{}, fmt.Errorf("zhipu: original task required")
+	}
 	if z.apiKey == "" {
 		return TaskStatus{}, fmt.Errorf("zhipu-cogvideox: 未配置 API Key")
 	}
@@ -213,7 +219,10 @@ func (z *zhipuCogVideoX) Poll(ctx context.Context, taskID string) (TaskStatus, e
 		return TaskStatus{}, fmt.Errorf("decode poll response: %w", err)
 	}
 
-	st := TaskStatus{
+	if taskID == "" || parsed.ID != "" && parsed.ID != taskID {
+		return TaskStatus{}, fmt.Errorf("zhipu: conflicting task identifier")
+	}
+	st := TaskStatus{TaskID: taskID, RawStatus: parsed.TaskStatus,
 		Provider: z.Name(),
 		Model:    parsed.Model,
 		Status:   strings.ToLower(parsed.TaskStatus),
@@ -236,6 +245,9 @@ func (z *zhipuCogVideoX) Poll(ctx context.Context, taskID string) (TaskStatus, e
 		} else {
 			st.Error = "任务失败"
 		}
+	}
+	if st.State == media.TaskSucceeded && (strings.TrimSpace(st.VideoURL) == "" || parsed.Error != nil) {
+		return TaskStatus{}, fmt.Errorf("zhipu: missing or conflicting video")
 	}
 	return st, nil
 }

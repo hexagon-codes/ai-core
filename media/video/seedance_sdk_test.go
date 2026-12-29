@@ -105,3 +105,43 @@ func TestSeedanceSDKRoutingAndRecovery(t *testing.T) {
 		})
 	}
 }
+
+// 对同一份上游回执，官方 SDK 与兼容协议必须作出一致的受理判断。
+func TestSeedanceReceiptEvidence(t *testing.T) {
+	for _, base := range []string{defaultSeedanceCNBase, "https://custom.invalid/api/v3"} {
+		for _, tc := range []struct{ name, fields string }{
+			{"有效回执", `"status":"succeeded","error":null`},
+			{"成功带错误", `"status":"succeeded","error":{"message":"blocked"}`},
+			{"冲突停止", `"status":"failed","data":{"status":"running"}`},
+			{"冲突成功", `"status":"succeeded","task_status":"failed"`},
+			{"错误原号", `"status":"succeeded","data":{"id":"other"}`},
+		} {
+			t.Run(base+"/"+tc.name, func(t *testing.T) {
+				calls := 0
+				client := &http.Client{Transport: arkTestRoundTrip(func(r *http.Request) (*http.Response, error) {
+					calls++
+					if r.Method != "GET" || !strings.HasSuffix(r.URL.Path, "/task-1") {
+						t.Fatal("不是原号查证")
+					}
+					raw := `{"id":"task-1","model":"m","content":{"video_url":"https://example.invalid/output"},"duration":7,"ratio":"16:9","resolution":"720p","fps":24,"generate_audio":false,` + tc.fields + "}"
+					return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Request: r, Body: io.NopCloser(strings.NewReader(raw))}, nil
+				})}
+				p := NewSeedanceCN("key", SeedanceWithBaseURL(base), SeedanceWithHTTPClient(client))
+				s, e := p.Poll(t.Context(), "task-1")
+				if calls != 1 {
+					t.Fatal("重复查证", calls)
+				}
+				if tc.name != "有效回执" {
+					if e == nil || s.Done || s.VideoURL != "" {
+						t.Fatal("冲突回执误判为终态", s, e)
+					}
+					return
+				}
+				u := s.Usage
+				if e != nil || !s.Done || s.VideoURL == "" || u == nil || u.OutputSeconds == nil || *u.OutputSeconds != 7 || u.FPS == nil || *u.FPS != 24 || u.Resolution != "720p" || u.Ratio != "16:9" || u.GenerateAudio == nil || *u.GenerateAudio {
+					t.Fatal("原始规格不完整", s, e, u)
+				}
+			})
+		}
+	}
+}

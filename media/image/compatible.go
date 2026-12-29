@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hexagon-codes/ai-core/media/internal/taskref"
+
 	"github.com/hexagon-codes/ai-core/catalog"
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
@@ -185,7 +187,10 @@ func (p *compatibleProvider) Submit(ctx context.Context, req Request) (string, e
 	if err := decodeImageJSON(resp.Body, &parsed); err != nil {
 		return "", fmt.Errorf("%s: decode submit response: %w", p.cfg.Name, err)
 	}
-	taskID := firstJSONPath(parsed, p.cfg.SubmitIDPaths...)
+	taskID, err := taskref.Response(parsed).IDAt("", p.cfg.SubmitIDPaths...)
+	if err != nil {
+		return "", err
+	}
 	if taskID == "" {
 		return "", fmt.Errorf("%s: submit response missing task id", p.cfg.Name)
 	}
@@ -193,6 +198,9 @@ func (p *compatibleProvider) Submit(ctx context.Context, req Request) (string, e
 }
 
 func (p *compatibleProvider) Poll(ctx context.Context, taskID string) (TaskStatus, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return TaskStatus{}, fmt.Errorf("media: missing original task")
+	}
 	resp, err := transport.Do(ctx, transport.Request{
 		Provider:  p.cfg.Name,
 		Action:    "image.poll",
@@ -214,18 +222,25 @@ func (p *compatibleProvider) Poll(ctx context.Context, taskID string) (TaskStatu
 	if err := decodeImageJSON(resp.Body, &parsed); err != nil {
 		return TaskStatus{}, fmt.Errorf("%s: decode poll response: %w", p.cfg.Name, err)
 	}
+
+	if _, err = taskref.Response(parsed).IDAt(taskID, p.cfg.SubmitIDPaths...); err != nil {
+		return TaskStatus{}, err
+	}
 	rawStatus := firstJSONPath(parsed, p.cfg.StatusPaths...)
 	state := media.NormalizeTaskState(rawStatus)
 	st := TaskStatus{
 		TaskID:    taskID,
 		State:     state,
 		Error:     firstJSONPath(parsed, p.cfg.ErrorPaths...),
-		RequestID: firstJSONPath(parsed, "request_id", "id", "task_id", "data.id", "data.task_id"),
+		RequestID: firstJSONPath(parsed, "request_id", "data.request_id"),
 		RawStatus: rawStatus,
 	}
 	imageURL := firstJSONPath(parsed, p.cfg.ImageURLPaths...)
 	imageB64 := firstJSONPath(parsed, p.cfg.ImageB64Paths...)
-	if state == media.TaskSucceeded && (imageURL != "" || imageB64 != "") {
+	if state == media.TaskSucceeded {
+		if (strings.TrimSpace(imageURL) == "") == (strings.TrimSpace(imageB64) == "") {
+			return TaskStatus{}, fmt.Errorf("image: missing or ambiguous task output")
+		}
 		st.Result = &Result{
 			Provider:  p.cfg.Name,
 			Model:     firstJSONPath(parsed, "model", "data.model"),

@@ -1,6 +1,7 @@
 package image
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,7 +20,15 @@ func decodeImageJSON(body io.Reader, target any) error {
 	if len(data) > maxImageJSONResponseBytes {
 		return fmt.Errorf("image response exceeds %d bytes", maxImageJSONResponseBytes)
 	}
-	return json.Unmarshal(data, target)
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("media: expected one response document")
+	}
+	return nil
 }
 
 func firstJSONPath(root map[string]any, paths ...string) string {
@@ -74,10 +83,15 @@ func anyToString(value any) string {
 
 func mergeExtra(dst map[string]any, extra map[string]any) {
 	for k, v := range extra {
-		if strings.TrimSpace(k) == "" {
+		// 模型号和幂等键也可能通过路径或请求头传递，不能另写一份正文值。
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "", "model", "model_name", "idempotency_key", "external_task_id":
 			continue
 		}
-		dst[k] = v
+		// 扩展只补充未声明的参数，不覆盖已由类型化请求固定的字段。
+		if _, frozen := dst[k]; !frozen {
+			dst[k] = v
+		}
 	}
 }
 

@@ -174,6 +174,9 @@ type openAIImagesResponse struct {
 }
 
 func (p *openAICompatProvider) Generate(ctx context.Context, req Request) (*Result, error) {
+	if req.ImageURL != "" {
+		return nil, fmt.Errorf("image: reference image unsupported by generations protocol")
+	}
 	if p.apiKey == "" {
 		return nil, fmt.Errorf("%s: 未配置 API Key", p.name)
 	}

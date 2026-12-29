@@ -510,9 +510,7 @@ func TestZhipu_Poll_StateMachine(t *testing.T) {
 			wantStatus: "success", wantDone: true, wantVideo: "http://v/x.mp4", wantCover: "http://c/x.jpg",
 		},
 		{
-			name:       "SUCCESS空结果",
-			body:       `{"task_status":"SUCCESS","video_result":[]}`,
-			wantStatus: "success", wantDone: true,
+			name: "SUCCESS空结果", body: `{"task_status":"SUCCESS","video_result":[]}`,
 		},
 		{
 			name:       "FAIL带error",
@@ -549,6 +547,12 @@ func TestZhipu_Poll_StateMachine(t *testing.T) {
 			p := newZhipuWithServer("k", srv.URL)
 
 			st, err := p.Poll(context.Background(), "task-1")
+			if tt.name == "SUCCESS空结果" {
+				if err == nil || st.Done || st.VideoURL != "" {
+					t.Error("缺失视频不能作为成功结果")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("未预期错误: %v", err)
 			}
@@ -860,7 +864,7 @@ func TestZhipu_Poll_SuccessStatusNotLeftLowercased(t *testing.T) {
 func TestZhipu_Poll_MixedCaseTerminalRecognized(t *testing.T) {
 	for _, raw := range []string{"success", "Success", "Fail", "failed"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(`{"task_status":"` + raw + `"}`))
+			_, _ = w.Write([]byte(`{"task_status":"` + raw + `","video_result":[{"url":"https://example.invalid/v"}]}`))
 		}))
 		p := newZhipuWithServer("k", srv.URL)
 		st, err := p.Poll(context.Background(), "t")
@@ -901,24 +905,12 @@ func TestZhipu_ConnectionRefused_Poll(t *testing.T) {
 	}
 }
 
-// TestZhipu_Poll_EmptyTaskIDStillBuildsPath taskID 为空时仍能构造请求（path 以 / 结尾）。
-// 这是一个退化输入：Service 层 resolveByTaskID 对 "zhipu::" 会得到空 raw 并放行（见 findings），
-// 空 raw 传到这里 path 变成 ".../async-result/"。验证至少不 panic、能拿到上游响应。
+// 未取得原号时不能发送轮询请求。
 func TestZhipu_Poll_EmptyTaskID(t *testing.T) {
-	var gotPath string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		_, _ = w.Write([]byte(`{"task_status":"PROCESSING"}`))
-	}))
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("空任务号不应外发") }))
 	defer srv.Close()
-	p := newZhipuWithServer("k", srv.URL)
-
-	_, err := p.Poll(context.Background(), "")
-	if err != nil {
-		t.Fatalf("空 taskID 不应导致错误（退化但合法）, 实际=%v", err)
-	}
-	if !strings.HasSuffix(gotPath, "/async-result/") {
-		t.Errorf("空 taskID path 应以 /async-result/ 结尾, 实际=%s", gotPath)
+	if _, err := newZhipuWithServer("k", srv.URL).Poll(t.Context(), ""); err == nil {
+		t.Fatal("未拒绝空任务号")
 	}
 }
 

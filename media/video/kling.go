@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hexagon-codes/ai-core/media/internal/taskref"
+
 	"github.com/hexagon-codes/ai-core/catalog"
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
@@ -139,6 +141,9 @@ func (p *klingProvider) Submit(ctx context.Context, req Request) (string, error)
 	if model == "kling-4.0" {
 		return p.submit4(ctx, req)
 	}
+	if req.Resolution != "" || req.FPS != 0 || req.Size != "" {
+		return "", fmt.Errorf("kling: unsupported video controls")
+	}
 	kind := "text2video"
 	// 扩展参数只补充未显式指定的选项。任务关联号和已冻结的输入不能被它改写。
 	body := make(map[string]any, len(req.Extra)+2)
@@ -215,7 +220,13 @@ func (p *klingProvider) submitTask(ctx context.Context, kind, endpoint string, p
 	if code := firstJSONPath(parsed, "code"); code != "" && code != "0" {
 		return "", fmt.Errorf("kling: upstream rejected submission")
 	}
-	taskID := firstJSONPath(parsed, "data.task_id", "task_id", "id")
+	taskID, err := taskref.Response(parsed).IDAt("", "data.task_id", "task_id")
+	if err != nil {
+		return "", err
+	}
+	if taskID == "" {
+		taskID = firstJSONPath(parsed, "id")
+	}
 	if kind == "kling4" {
 		taskID = firstJSONPath(parsed, "data.id")
 	}
@@ -270,7 +281,7 @@ func (p *klingProvider) Poll(ctx context.Context, taskID string) (TaskStatus, er
 	if kind == "kling4" {
 		return p.result4(parsed, taskID, rawID, rid)
 	}
-	if got := firstJSONPath(parsed, "data.task_id", "task_id"); got != "" && got != rawID {
+	if _, err := taskref.Response(parsed).IDAt(rawID, "data.task_id", "task_id"); err != nil {
 		return TaskStatus{}, fmt.Errorf("kling: conflicting task ID")
 	}
 	rawStatus := firstJSONPath(parsed, "data.task_status", "data.status", "task_status", "status")

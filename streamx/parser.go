@@ -97,11 +97,18 @@ func (u *OpenAIUsage) Receipt() *Usage {
 // Parse 解析 OpenAI 格式的 JSON 数据为 Chunk
 // 提取 choices[0].delta 中的内容和工具调用信息
 func (p *OpenAIParser) Parse(data []byte) (*Chunk, error) {
+	if p.conflict {
+		return nil, fmt.Errorf("openai: invalid completion stream")
+	}
 	var oai openAIChunk
 	if err := json.Unmarshal(data, &oai); err != nil {
+		if !p.IsDone(data) {
+			p.conflict = true
+		}
 		return nil, err
 	}
 	if oai.Error != nil {
+		p.conflict = true
 		if oai.Error.Message == "" {
 			return nil, fmt.Errorf("openai stream error")
 		}

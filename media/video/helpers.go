@@ -1,6 +1,7 @@
 package video
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,5 +18,13 @@ func decodeVideoJSON(body io.Reader, target any) error {
 	if len(data) > maxVideoJSONResponseBytes {
 		return fmt.Errorf("video response exceeds %d bytes", maxVideoJSONResponseBytes)
 	}
-	return json.Unmarshal(data, target)
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("media: expected one response document")
+	}
+	return nil
 }

@@ -2,7 +2,9 @@ package image
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -99,5 +101,45 @@ func TestOpenAICompatTimeoutPerInstance(t *testing.T) {
 		if p.timeout != 2*time.Minute {
 			t.Fatal("default timeout changed")
 		}
+	}
+}
+
+func TestAsyncImageOriginalReceipt(t *testing.T) {
+	const original = "9007199254740993"
+	for _, kind := range []string{"有效", "错号", "缺图"} {
+		t.Run(kind, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "POST" {
+					var body map[string]any
+					if json.NewDecoder(r.Body).Decode(&body) != nil || body["model"] != "m" || body["prompt"] != "keep" || body["idempotency_key"] != "original" {
+						t.Error("扩展覆盖了冻结参数")
+					}
+					fmt.Fprint(w, `{"id":9007199254740993}`)
+					return
+				}
+				id, url := original, "https://example.invalid/asset"
+				if kind == "错号" {
+					id = "other"
+				}
+				if kind == "缺图" {
+					url = ""
+				}
+				fmt.Fprintf(w, `{"id":%q,"status":"success","url":%q}`, id, url)
+			}))
+			defer ts.Close()
+			p := NewAsyncCompatible("key", CompatibleConfig{Name: "compat", BaseURL: ts.URL, Models: []string{"m"}, SubmitPath: "i", PollPathTemplate: "i/{task_id}"})
+			id, err := p.Submit(t.Context(), Request{Model: "m", Prompt: "keep", IdempotencyKey: "original", Extra: map[string]any{"model": "wrong", "prompt": "other", "idempotency_key": "other"}})
+			if err != nil || id != original {
+				t.Fatal("任务号失真", id, err)
+			}
+			s, e := p.Poll(t.Context(), id)
+			if kind == "有效" {
+				if e != nil || s.Result == nil {
+					t.Fatal(s, e)
+				}
+			} else if e == nil || s.Result != nil {
+				t.Fatal("缺图或错号仍返回成功", s, e)
+			}
+		})
 	}
 }

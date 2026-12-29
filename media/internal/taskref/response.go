@@ -19,9 +19,22 @@ func (r *Response) UnmarshalJSON(raw []byte) error {
 
 // ID 比较所有实际回显的任务号。查询允许不回显，不能把物理请求号当成任务号。
 func (r Response) ID(expected string) (string, error) {
-	nested, _ := r["data"].(map[string]any)
+	return r.IDAt(expected, "id", "task_id", "data.id", "data.task_id")
+}
+
+// IDAt 只核对此协议声明为任务号的位置，允许独立的请求号和资产号。
+func (r Response) IDAt(expected string, paths ...string) (string, error) {
 	var id string
-	for _, field := range []any{r["id"], r["task_id"], nested["id"], nested["task_id"]} {
+	for _, path := range paths {
+		var field any = map[string]any(r)
+		for _, key := range strings.Split(path, ".") {
+			m, ok := field.(map[string]any)
+			if !ok {
+				field = nil
+				break
+			}
+			field = m[key]
+		}
 		var v string
 		switch n := field.(type) {
 		case nil:

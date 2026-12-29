@@ -55,6 +55,8 @@ type Request struct {
 
 // ReportedUsage 只保留供应商回显的生成规格，nil 与明确为零的时长分开。不能据此推断扣费。
 type ReportedUsage struct {
+	FPS           *int     `json:"fps,omitempty"`
+	GenerateAudio *bool    `json:"generate_audio,omitempty"`
 	InputSeconds  *float64 `json:"input_seconds,omitempty"`
 	OutputSeconds *float64 `json:"output_seconds,omitempty"`
 	Resolution    string   `json:"resolution,omitempty"`

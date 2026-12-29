@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hexagon-codes/ai-core/media/internal/taskref"
+
 	"github.com/hexagon-codes/ai-core/catalog"
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
@@ -110,6 +112,15 @@ func (p *viduProvider) Capabilities() []catalog.Capability {
 }
 
 func (p *viduProvider) Submit(ctx context.Context, req Request) (string, error) {
+	if req.GenerateAudio != nil || req.WithAudio || req.FPS != 0 {
+		return "", fmt.Errorf("vidu: unsupported video controls")
+	}
+	if req.Resolution != "" {
+		if req.Size != "" && req.Size != req.Resolution {
+			return "", fmt.Errorf("vidu: conflicting resolution")
+		}
+		req.Size = req.Resolution
+	}
 	if len(req.ReferenceImages) > 0 {
 		return "", fmt.Errorf("vidu: reference images are not supported by this adapter")
 	}
@@ -188,7 +199,10 @@ func (p *viduProvider) Submit(ctx context.Context, req Request) (string, error) 
 	if err := decodeVideoJSON(resp.Body, &parsed); err != nil {
 		return "", fmt.Errorf("vidu: decode submit response: %w", err)
 	}
-	taskID := firstJSONPath(parsed, "task_id", "id", "data.task_id", "data.id")
+	taskID, err := taskref.Response(parsed).IDAt("", "task_id", "id", "data.task_id", "data.id")
+	if err != nil {
+		return "", err
+	}
 	if taskID == "" {
 		return "", fmt.Errorf("vidu: submit response missing task id")
 	}
@@ -196,6 +210,9 @@ func (p *viduProvider) Submit(ctx context.Context, req Request) (string, error) 
 }
 
 func (p *viduProvider) Poll(ctx context.Context, taskID string) (TaskStatus, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return TaskStatus{}, fmt.Errorf("media: missing original task")
+	}
 	resp, err := transport.Do(ctx, transport.Request{
 		Provider:  p.Name(),
 		Action:    "video.poll",
@@ -217,9 +234,13 @@ func (p *viduProvider) Poll(ctx context.Context, taskID string) (TaskStatus, err
 	if err := decodeVideoJSON(resp.Body, &parsed); err != nil {
 		return TaskStatus{}, fmt.Errorf("vidu: decode poll response: %w", err)
 	}
+
+	if _, err = taskref.Response(parsed).IDAt(taskID, "task_id", "id", "data.task_id", "data.id"); err != nil {
+		return TaskStatus{}, err
+	}
 	rawStatus := firstJSONPath(parsed, "status", "state", "data.status", "creations.0.status", "data.creations.0.status")
 	state := media.NormalizeTaskState(rawStatus)
-	return TaskStatus{
+	st := TaskStatus{
 		TaskID:    taskID,
 		Provider:  p.Name(),
 		Model:     firstJSONPath(parsed, "model", "data.model"),
@@ -229,9 +250,13 @@ func (p *viduProvider) Poll(ctx context.Context, taskID string) (TaskStatus, err
 		VideoURL:  firstJSONPath(parsed, "creations.0.url", "creations.0.video_url", "data.creations.0.url", "data.video_url", "video_url"),
 		CoverURL:  firstJSONPath(parsed, "creations.0.cover_url", "data.creations.0.cover_url", "cover_url"),
 		Error:     firstJSONPath(parsed, "error", "error.message", "data.error.message", "message"),
-		RequestID: firstJSONPath(parsed, "request_id", "id", "task_id"),
+		RequestID: firstJSONPath(parsed, "request_id", "data.request_id"),
 		RawStatus: rawStatus,
-	}, nil
+	}
+	if state == media.TaskSucceeded && strings.TrimSpace(st.VideoURL) == "" {
+		return TaskStatus{}, fmt.Errorf("video: successful task has no video")
+	}
+	return st, nil
 }
 
 func (r Request) StyleOrQuality() string {

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/hexagon-codes/ai-core/media/internal/taskref"
+
 	"github.com/hexagon-codes/ai-core/llm"
 	"github.com/hexagon-codes/ai-core/media"
 	"github.com/hexagon-codes/ai-core/transport"
@@ -24,6 +26,7 @@ func (p *seedanceProvider) officialEndpoint() bool {
 }
 
 type arkVideoDispatch struct {
+	usage       *ReportedUsage
 	p           *seedanceProvider
 	action, key string
 	sent        atomic.Bool
@@ -74,6 +77,19 @@ func (d *arkVideoDispatch) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	if int64(len(raw)) > limit || json.Unmarshal(raw, &meta) != nil {
 		return nil, errors.New("seedance: invalid SDK response")
+	}
+	var wire taskref.Response
+	if json.Unmarshal(raw, &wire) != nil {
+		return nil, errors.New("seedance: invalid SDK envelope")
+	}
+	if _, err := wire.ID(""); err != nil {
+		return nil, err
+	}
+	if d.action == "video.poll" {
+		if _, err := seedanceState(wire); err != nil {
+			return nil, err
+		}
+		d.usage = seedanceUsage(wire)
 	}
 	if d.requestID == "" {
 		d.requestID = meta.RequestID
@@ -192,12 +208,7 @@ func (p *seedanceProvider) pollArk(ctx context.Context, id string) (TaskStatus, 
 	default:
 		return st, errors.New("seedance: unknown SDK task state")
 	}
-	if seconds, ok := result.Duration.Get(); ok {
-		value := float64(seconds)
-		st.Usage = &ReportedUsage{OutputSeconds: &value}
-		st.Usage.Ratio, _ = result.Ratio.Get()
-		st.Usage.Resolution, _ = result.Resolution.Get()
-	}
+	st.Usage = d.usage
 	out, _ := result.Content.Get()
 	link, _ := out.VideoURL.Get()
 	return finishVideo(st, media.NormalizeTaskState(string(result.Status)), link)
