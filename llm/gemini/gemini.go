@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultBaseURL = "https://generativelanguage.googleapis.com/v1beta"
-	defaultModel   = "gemini-2.0-flash"
+	defaultModel   = "gemini-4-neon"
 )
 
 // Provider 实现 Google Gemini LLM 提供者
@@ -147,51 +147,8 @@ func (p *Provider) Stream(ctx context.Context, req llm.CompletionRequest) (*stre
 // Models 返回可用模型列表
 func (p *Provider) Models() []llm.ModelInfo {
 	return []llm.ModelInfo{
-		{
-			ID:          "gemini-2.0-flash",
-			Name:        "Gemini 2.0 Flash",
-			Description: "Next-gen fast and versatile model",
-			MaxTokens:   1048576,
-			InputCost:   0.10,
-			OutputCost:  0.40,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "gemini-2.0-flash-thinking",
-			Name:        "Gemini 2.0 Flash Thinking",
-			Description: "Fast model with enhanced reasoning",
-			MaxTokens:   1048576,
-			InputCost:   0.10,
-			OutputCost:  0.40,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "gemini-1.5-pro",
-			Name:        "Gemini 1.5 Pro",
-			Description: "Most capable model for complex tasks",
-			MaxTokens:   2097152,
-			InputCost:   1.25,
-			OutputCost:  5.00,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "gemini-1.5-flash",
-			Name:        "Gemini 1.5 Flash",
-			Description: "Fast and efficient for most tasks",
-			MaxTokens:   1048576,
-			InputCost:   0.075,
-			OutputCost:  0.30,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "gemini-1.5-flash-8b",
-			Name:        "Gemini 1.5 Flash 8B",
-			Description: "Lightweight and cost-effective",
-			MaxTokens:   1048576,
-			InputCost:   0.0375,
-			OutputCost:  0.15,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
+		{ID: defaultModel, Name: "Gemini 4 Neon", MaxTokens: 1048576, Features: []string{llm.FeatureStreaming, llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON}},
+		{ID: "gemini-4-carbon", Name: "Gemini 4 Carbon", MaxTokens: 1048576, Features: []string{llm.FeatureStreaming, llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON}},
 	}
 }
 

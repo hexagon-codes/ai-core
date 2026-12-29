@@ -63,8 +63,20 @@ func TestModels(t *testing.T) {
 	p := New("test-key")
 	models := p.Models()
 
-	if len(models) != 2 {
-		t.Fatalf("Models() 返回 %d 个模型, 期望 2", len(models))
+	if len(models) != 4 {
+		t.Fatalf("Models() 返回 %d 个模型, 期望 4", len(models))
+	}
+	for _, id := range []string{"deepseek-flash", "deepseek-v4-pro"} {
+		found := false
+		for _, row := range models {
+			if row.ID == id && row.Name != "" && row.HasFeature(llm.FeatureStreaming) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("缺少流式型号 %s", id)
+		}
 	}
 
 	// 按 ID 建索引，便于断言

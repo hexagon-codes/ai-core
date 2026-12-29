@@ -77,9 +77,21 @@ func TestModels(t *testing.T) {
 	p := New("test-key")
 	models := p.Models()
 
-	// 与 Models() 源码列出的 7 个模型对齐
-	if len(models) != 7 {
-		t.Fatalf("Models() 返回 %d 个模型, 期望 7", len(models))
+	// 与 Models() 源码列出的 10 个模型对齐
+	if len(models) != 10 {
+		t.Fatalf("Models() 返回 %d 个模型, 期望 10", len(models))
+	}
+	for _, id := range []string{"doubao-seed-2-1-pro-260628", "doubao-seed-2-0-lite-260428", "doubao-seed-2-0-mini-260428"} {
+		found := false
+		for _, row := range models {
+			if row.ID == id && row.Name != "" && row.HasFeature(llm.FeatureStreaming) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("缺少流式型号 %s", id)
+		}
 	}
 
 	byID := make(map[string]llm.ModelInfo, len(models))

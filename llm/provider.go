@@ -280,6 +280,9 @@ type ModelInfo struct {
 	// OutputCost 输出成本（每百万 Token）
 	OutputCost float64 `json:"output_cost"`
 
+	// PricingKnown 明确确认两项定价，包括零价。两项均为正时也视为已知。
+	PricingKnown bool `json:"pricing_known,omitempty"`
+
 	// Features 支持的特性列表
 	Features []string `json:"features,omitempty"`
 

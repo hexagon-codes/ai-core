@@ -40,6 +40,9 @@ type ModelProfile struct {
 	// OutputCostPerMillion 输出成本（每百万 Token，美元）
 	OutputCostPerMillion float64
 
+	// PricingKnown 表示两项价格均已核定，含零价或单向免费。
+	PricingKnown bool
+
 	// MaxContextLength 最大上下文长度
 	MaxContextLength int
 
@@ -364,193 +367,6 @@ func GetDefaultProfiles() map[string]*ModelProfile {
 			RecommendedFor:       []string{"复杂推理", "数学问题", "编程"},
 		},
 
-		// ===== Anthropic 模型 =====
-		"claude-3-5-sonnet-20241022": {
-			ID:          "claude-3-5-sonnet-20241022",
-			Provider:    "anthropic",
-			DisplayName: "Claude 3.5 Sonnet",
-			Description: "Anthropic 最新模型，综合能力强",
-			Capabilities: []string{
-				"vision", "functions", "streaming",
-			},
-			TaskScores: map[TaskType]float64{
-				TaskTypeChat:          0.95,
-				TaskTypeReasoning:     0.93,
-				TaskTypeCoding:        0.95,
-				TaskTypeAnalysis:      0.93,
-				TaskTypeSummarization: 0.92,
-				TaskTypeExtraction:    0.90,
-				TaskTypeCreative:      0.95,
-				TaskTypeTranslation:   0.90,
-				TaskTypeMath:          0.88,
-				TaskTypeVision:        0.92,
-			},
-			ComplexityScores: map[TaskComplexity]float64{
-				ComplexitySimple:  0.95,
-				ComplexityMedium:  0.95,
-				ComplexityComplex: 0.92,
-				ComplexityExpert:  0.88,
-			},
-			AverageLatencyMs:     1500,
-			InputCostPerMillion:  3.0,
-			OutputCostPerMillion: 15.0,
-			MaxContextLength:     200000,
-			QualityTier:          5,
-			SpeedTier:            4,
-			CostTier:             3,
-			Strengths:            []string{"创意写作", "代码能力", "安全性"},
-			RecommendedFor:       []string{"创意写作", "代码生成", "深度分析"},
-		},
-
-		"claude-3-opus-20240229": {
-			ID:          "claude-3-opus-20240229",
-			Provider:    "anthropic",
-			DisplayName: "Claude 3 Opus",
-			Description: "Anthropic 旗舰模型，顶级能力",
-			Capabilities: []string{
-				"vision", "functions", "streaming",
-			},
-			TaskScores: map[TaskType]float64{
-				TaskTypeChat:          0.95,
-				TaskTypeReasoning:     0.95,
-				TaskTypeCoding:        0.93,
-				TaskTypeAnalysis:      0.95,
-				TaskTypeSummarization: 0.93,
-				TaskTypeExtraction:    0.90,
-				TaskTypeCreative:      0.98,
-				TaskTypeTranslation:   0.92,
-				TaskTypeMath:          0.90,
-				TaskTypeVision:        0.93,
-			},
-			ComplexityScores: map[TaskComplexity]float64{
-				ComplexitySimple:  0.92,
-				ComplexityMedium:  0.95,
-				ComplexityComplex: 0.95,
-				ComplexityExpert:  0.92,
-			},
-			AverageLatencyMs:     3000,
-			InputCostPerMillion:  15.0,
-			OutputCostPerMillion: 75.0,
-			MaxContextLength:     200000,
-			QualityTier:          5,
-			SpeedTier:            2,
-			CostTier:             5,
-			Strengths:            []string{"创意写作", "深度分析", "复杂任务"},
-			RecommendedFor:       []string{"高难度任务", "创意写作", "研究分析"},
-		},
-
-		"claude-3-haiku-20240307": {
-			ID:          "claude-3-haiku-20240307",
-			Provider:    "anthropic",
-			DisplayName: "Claude 3 Haiku",
-			Description: "Anthropic 轻量模型，速度快成本低",
-			Capabilities: []string{
-				"vision", "functions", "streaming",
-			},
-			TaskScores: map[TaskType]float64{
-				TaskTypeChat:          0.85,
-				TaskTypeReasoning:     0.78,
-				TaskTypeCoding:        0.80,
-				TaskTypeAnalysis:      0.75,
-				TaskTypeSummarization: 0.85,
-				TaskTypeExtraction:    0.85,
-				TaskTypeCreative:      0.80,
-				TaskTypeTranslation:   0.82,
-				TaskTypeMath:          0.72,
-				TaskTypeVision:        0.78,
-			},
-			ComplexityScores: map[TaskComplexity]float64{
-				ComplexitySimple:  0.95,
-				ComplexityMedium:  0.82,
-				ComplexityComplex: 0.65,
-				ComplexityExpert:  0.50,
-			},
-			AverageLatencyMs:     500,
-			InputCostPerMillion:  0.25,
-			OutputCostPerMillion: 1.25,
-			MaxContextLength:     200000,
-			QualityTier:          3,
-			SpeedTier:            5,
-			CostTier:             1,
-			Strengths:            []string{"速度极快", "成本低"},
-			RecommendedFor:       []string{"简单任务", "快速响应", "大批量"},
-		},
-
-		// ===== Google 模型 =====
-		"gemini-1.5-pro": {
-			ID:          "gemini-1.5-pro",
-			Provider:    "google",
-			DisplayName: "Gemini 1.5 Pro",
-			Description: "Google 旗舰模型，超长上下文",
-			Capabilities: []string{
-				"vision", "functions", "streaming",
-			},
-			TaskScores: map[TaskType]float64{
-				TaskTypeChat:          0.92,
-				TaskTypeReasoning:     0.90,
-				TaskTypeCoding:        0.88,
-				TaskTypeAnalysis:      0.90,
-				TaskTypeSummarization: 0.92,
-				TaskTypeExtraction:    0.88,
-				TaskTypeCreative:      0.88,
-				TaskTypeTranslation:   0.90,
-				TaskTypeMath:          0.85,
-				TaskTypeVision:        0.92,
-			},
-			ComplexityScores: map[TaskComplexity]float64{
-				ComplexitySimple:  0.92,
-				ComplexityMedium:  0.92,
-				ComplexityComplex: 0.88,
-				ComplexityExpert:  0.82,
-			},
-			AverageLatencyMs:     2000,
-			InputCostPerMillion:  1.25,
-			OutputCostPerMillion: 5.0,
-			MaxContextLength:     2000000,
-			QualityTier:          5,
-			SpeedTier:            3,
-			CostTier:             2,
-			Strengths:            []string{"超长上下文", "多模态"},
-			RecommendedFor:       []string{"长文档处理", "视频理解"},
-		},
-
-		"gemini-1.5-flash": {
-			ID:          "gemini-1.5-flash",
-			Provider:    "google",
-			DisplayName: "Gemini 1.5 Flash",
-			Description: "Google 快速模型，平衡性能与速度",
-			Capabilities: []string{
-				"vision", "functions", "streaming",
-			},
-			TaskScores: map[TaskType]float64{
-				TaskTypeChat:          0.85,
-				TaskTypeReasoning:     0.82,
-				TaskTypeCoding:        0.80,
-				TaskTypeAnalysis:      0.82,
-				TaskTypeSummarization: 0.85,
-				TaskTypeExtraction:    0.85,
-				TaskTypeCreative:      0.80,
-				TaskTypeTranslation:   0.85,
-				TaskTypeMath:          0.78,
-				TaskTypeVision:        0.85,
-			},
-			ComplexityScores: map[TaskComplexity]float64{
-				ComplexitySimple:  0.95,
-				ComplexityMedium:  0.85,
-				ComplexityComplex: 0.72,
-				ComplexityExpert:  0.60,
-			},
-			AverageLatencyMs:     800,
-			InputCostPerMillion:  0.075,
-			OutputCostPerMillion: 0.3,
-			MaxContextLength:     1000000,
-			QualityTier:          4,
-			SpeedTier:            5,
-			CostTier:             1,
-			Strengths:            []string{"速度快", "长上下文", "成本低"},
-			RecommendedFor:       []string{"简单任务", "大批量处理"},
-		},
-
 		// ===== 通义千问 =====
 		"qwen-max": {
 			ID:          "qwen-max",
@@ -800,6 +616,7 @@ func (b *ProfileBuilder) WithLatency(ms int) *ProfileBuilder {
 func (b *ProfileBuilder) WithCost(input, output float64) *ProfileBuilder {
 	b.profile.InputCostPerMillion = input
 	b.profile.OutputCostPerMillion = output
+	b.profile.PricingKnown = true
 	return b
 }
 

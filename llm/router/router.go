@@ -42,6 +42,7 @@ type Router struct {
 	providerList []string
 	weights      map[string]int
 	modelMap     map[string]string // model -> provider
+	autoMapped   map[string]bool   // 区分注册时推断的映射和用户指定的映射
 	strategy     Strategy
 	fallback     string
 	healthCheck  bool
@@ -96,6 +97,7 @@ func New(opts ...Option) *Router {
 		providerList: make([]string, 0),
 		weights:      make(map[string]int),
 		modelMap:     make(map[string]string),
+		autoMapped:   make(map[string]bool),
 		strategy:     StrategyRoundRobin,
 		healthy:      make(map[string]bool),
 		latencies:    make(map[string]time.Duration),
@@ -130,6 +132,7 @@ func (r *Router) Register(name string, provider llm.Provider) *Router {
 	for _, model := range provider.Models() {
 		if _, exists := r.modelMap[model.ID]; !exists {
 			r.modelMap[model.ID] = name
+			r.autoMapped[model.ID] = true
 		}
 	}
 
@@ -159,6 +162,7 @@ func (r *Router) Unregister(name string) {
 	for model, prov := range r.modelMap {
 		if prov == name {
 			delete(r.modelMap, model)
+			delete(r.autoMapped, model)
 		}
 	}
 }
@@ -302,8 +306,8 @@ func (r *Router) selectProvider(req llm.CompletionRequest) (llm.Provider, error)
 		return nil, errors.New("no providers registered")
 	}
 
-	// 模型匹配优先
-	if req.Model != "" {
+	// 构建器允许注册后再指定策略。最低价比较只跳过自动映射，显式映射仍然优先。
+	if req.Model != "" && !(r.strategy == StrategyLeastCost && r.autoMapped[req.Model]) {
 		if provName, ok := r.modelMap[req.Model]; ok {
 			if provider, ok := r.providers[provName]; ok {
 				if !r.healthCheck || r.healthy[provName] {
@@ -421,6 +425,7 @@ func (r *Router) leastLatencySelect(available []string) (llm.Provider, error) {
 
 // leastCostSelect 最低成本选择
 func (r *Router) leastCostSelect(available []string, model string) (llm.Provider, error) {
+	matched := false
 	var minCost float64
 	var selected string
 
@@ -428,6 +433,10 @@ func (r *Router) leastCostSelect(available []string, model string) (llm.Provider
 		provider := r.providers[name]
 		for _, m := range provider.Models() {
 			if model != "" && m.ID != model {
+				continue
+			}
+			matched = true
+			if !knownRates(m.InputCost, m.OutputCost, m.PricingKnown) {
 				continue
 			}
 			cost := m.InputCost + m.OutputCost
@@ -439,6 +448,9 @@ func (r *Router) leastCostSelect(available []string, model string) (llm.Provider
 	}
 
 	if selected == "" {
+		if matched {
+			return nil, errors.New("no verified price for matching models")
+		}
 		selected = available[0]
 	}
 	return r.providers[selected], nil
@@ -691,6 +703,7 @@ func (b *Builder) Fallback(name string) *Builder {
 // MapModel 映射模型到 Provider
 func (b *Builder) MapModel(model, provider string) *Builder {
 	b.router.modelMap[model] = provider
+	delete(b.router.autoMapped, model)
 	return b
 }
 

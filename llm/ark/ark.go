@@ -240,6 +240,10 @@ func (p *Provider) Models() []llm.ModelInfo {
 			OutputCost:  2.00,
 			Features:    []string{llm.FeatureStreaming},
 		},
+		// 下列型号按官方 ID 显式选择，未填写的价格和上限表示未核定。
+		{ID: "doubao-seed-2-1-pro-260628", Name: "Doubao Seed 2.1 Pro", MaxTokens: 262144, Features: []string{llm.FeatureStreaming}},
+		{ID: "doubao-seed-2-0-lite-260428", Name: "Doubao Seed 2.0 Lite", MaxTokens: 262144, Features: []string{llm.FeatureStreaming}},
+		{ID: "doubao-seed-2-0-mini-260428", Name: "Doubao Seed 2.0 Mini", MaxTokens: 262144, Features: []string{llm.FeatureStreaming}},
 	}
 }
 

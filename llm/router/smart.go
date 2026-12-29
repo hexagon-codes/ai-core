@@ -7,6 +7,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -290,7 +291,7 @@ type RoutingDecision struct {
 	// Scores 各维度得分详情
 	Scores ScoreBreakdown
 
-	// EstimatedCost 预估成本（美元）
+	// EstimatedCost 预估成本（美元），仅在 ModelInfo.PricingKnown 为真时有效。
 	EstimatedCost float64
 
 	// EstimatedLatency 预估延迟（毫秒）
@@ -389,6 +390,8 @@ type RoutingRecord struct {
 
 	// ActualCost 实际成本
 	ActualCost float64
+	// ActualCostKnown 为假时没有可使用的实际费用，不纳入均价。
+	ActualCostKnown bool
 
 	// Timestamp 记录时间
 	Timestamp time.Time
@@ -675,6 +678,8 @@ func (r *SmartRouter) getCandidates(routingCtx *RoutingContext) []candidate {
 
 			// 获取模型档案
 			profile := r.getProfileLocked(model.ID)
+			// 定价随本次决策冻结。发送后更新档案不会改变原请求的计价依据。
+			model = pricedModel(model, profile)
 
 			candidates = append(candidates, candidate{
 				provider:     provider,
@@ -752,13 +757,27 @@ func (r *SmartRouter) getProfileLocked(modelID string) *ModelProfile {
 	return r.modelProfiles[modelID]
 }
 
+// 缺失价格和已确认免费必须分开，避免零值绕过显式预算。
+func knownRates(input, output float64, confirmed bool) bool {
+	return input >= 0 && output >= 0 && !math.IsInf(input+output, 0) && (confirmed || input > 0 && output > 0)
+}
+
+func pricedModel(info llm.ModelInfo, profile *ModelProfile) llm.ModelInfo {
+	if profile != nil && (profile.PricingKnown || profile.InputCostPerMillion != 0 || profile.OutputCostPerMillion != 0) {
+		info.InputCost, info.OutputCost = profile.InputCostPerMillion, profile.OutputCostPerMillion
+		info.PricingKnown = profile.PricingKnown
+	}
+	info.PricingKnown = knownRates(info.InputCost, info.OutputCost, info.PricingKnown)
+	return info
+}
+
 // meetsHardConstraints 检查候选是否满足显式成本/延迟上限。
 // 未知延迟不作为拒绝依据，避免把“尚无历史数据”误判为超限。
 func (r *SmartRouter) meetsHardConstraints(c candidate, ctx *RoutingContext, req llm.CompletionRequest) bool {
 	if ctx == nil {
 		return true
 	}
-	if ctx.Constraints.MaxCostPerRequest > 0 && r.estimateCost(c, req) > ctx.Constraints.MaxCostPerRequest {
+	if ctx.Constraints.MaxCostPerRequest > 0 && (!c.modelInfo.PricingKnown || r.estimateCost(c, req) > ctx.Constraints.MaxCostPerRequest) {
 		return false
 	}
 	if ctx.Constraints.MaxInputTokens > 0 || c.modelInfo.MaxTokens > 0 {
@@ -846,7 +865,9 @@ func (r *SmartRouter) calculateComplexityScore(c candidate, ctx *RoutingContext)
 
 // calculateCostScore 计算成本得分
 func (r *SmartRouter) calculateCostScore(c candidate, ctx *RoutingContext, req llm.CompletionRequest) float64 {
-	// 估算请求成本
+	if !c.modelInfo.PricingKnown {
+		return 0
+	}
 	estimatedCost := r.estimateCost(c, req)
 
 	// 检查是否超出约束
@@ -1107,27 +1128,31 @@ func (r *SmartRouter) recordRouting(decision *RoutingDecision, ctx *RoutingConte
 	r.historyMu.Lock()
 	defer r.historyMu.Unlock()
 
-	// 计算实际成本
+	// 复用准入时冻结的价格，不在回包后重新读取可变档案。
 	var actualCost float64
-	if resp != nil {
-		profile := r.GetProfile(decision.ModelID)
-		if profile != nil {
-			actualCost = float64(resp.Usage.PromptTokens)*profile.InputCostPerMillion/1000000 +
-				float64(resp.Usage.CompletionTokens)*profile.OutputCostPerMillion/1000000
-		} else {
-			// 自定义模型没有 profile 时使用 ModelInfo 的公开定价，避免成本恒为 0。
-			actualCost = float64(resp.Usage.PromptTokens)*decision.ModelInfo.InputCost/1000000 +
-				float64(resp.Usage.CompletionTokens)*decision.ModelInfo.OutputCost/1000000
+	info := decision.ModelInfo
+	priced := false
+	if resp != nil && info.PricingKnown {
+		usage := resp.UsageReceipt
+		if usage == nil && (resp.Usage.PromptTokens > 0 || resp.Usage.CompletionTokens > 0) {
+			usage = &resp.Usage
+		}
+		if usage != nil && usage.PromptTokens >= 0 && usage.CompletionTokens >= 0 {
+			actualCost = (float64(usage.PromptTokens)*info.InputCost + float64(usage.CompletionTokens)*info.OutputCost) / 1000000
+			priced = true
+		} else if info.InputCost == 0 && info.OutputCost == 0 {
+			priced = true
 		}
 	}
 
 	record := RoutingRecord{
-		Decision:      decision,
-		Context:       ctx,
-		Success:       success,
-		ActualLatency: elapsed,
-		ActualCost:    actualCost,
-		Timestamp:     time.Now(),
+		Decision:        decision,
+		Context:         ctx,
+		Success:         success,
+		ActualLatency:   elapsed,
+		ActualCost:      actualCost,
+		ActualCostKnown: priced,
+		Timestamp:       time.Now(),
 	}
 
 	r.routingHistory = append(r.routingHistory, record)
@@ -1167,6 +1192,7 @@ func (r *SmartRouter) GetRoutingStats() SmartRoutingStats {
 		requestCounts:  make(map[string]int),
 	}
 
+	pricedCounts := make(map[string]int)
 	for _, record := range r.routingHistory {
 		if record.Decision == nil {
 			continue
@@ -1188,7 +1214,10 @@ func (r *SmartRouter) GetRoutingStats() SmartRoutingStats {
 		stats.requestCounts[modelID]++
 
 		// 统计成本
-		stats.costSums[modelID] += record.ActualCost
+		if record.ActualCostKnown {
+			stats.costSums[modelID] += record.ActualCost
+			pricedCounts[modelID]++
+		}
 
 		// 统计成功率
 		if record.Success {
@@ -1201,7 +1230,9 @@ func (r *SmartRouter) GetRoutingStats() SmartRoutingStats {
 	for modelID, count := range stats.requestCounts {
 		if count > 0 {
 			stats.AverageLatency[modelID] = stats.latencySums[modelID] / time.Duration(count)
-			stats.AverageCost[modelID] = stats.costSums[modelID] / float64(count)
+			if n := pricedCounts[modelID]; n > 0 {
+				stats.AverageCost[modelID] = stats.costSums[modelID] / float64(n)
+			}
 			stats.SuccessRate[modelID] = float64(stats.successCounts[modelID]) / float64(count)
 		}
 	}

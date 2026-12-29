@@ -123,6 +123,9 @@ func (p *Provider) Models() []llm.ModelInfo {
 			OutputCost:  2.19,
 			Features:    []string{llm.FeatureStreaming},
 		},
+		// 下列型号按官方 ID 显式选择，未填写的价格和上限表示未核定。
+		{ID: "deepseek-flash", Name: "DeepSeek Flash", Features: []string{llm.FeatureStreaming}},
+		{ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Features: []string{llm.FeatureStreaming}},
 	}
 }
 

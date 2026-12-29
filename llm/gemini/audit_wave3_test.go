@@ -966,8 +966,8 @@ func TestEmbed_UnreachableURL(t *testing.T) {
 // TestModels 验证模型列表非空且字段完整。
 func TestModels(t *testing.T) {
 	models := New("k").Models()
-	if len(models) == 0 {
-		t.Fatal("Models() 不应为空")
+	if len(models) != 2 || models[0].ID != "gemini-4-neon" || models[1].ID != "gemini-4-carbon" {
+		t.Fatal("官方模型目录及默认型号与接入不一致")
 	}
 	for _, m := range models {
 		if m.ID == "" {

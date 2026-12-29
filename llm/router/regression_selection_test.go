@@ -109,3 +109,78 @@ func TestLLMClassifierParsesSimpleComplexity(t *testing.T) {
 		t.Fatalf("parseResponse() = %s/%s, want coding/simple", taskType, complexity)
 	}
 }
+
+func TestFrozenPricingAndUnknownBudget(t *testing.T) {
+	ctx := t.Context()
+	const id = "unpriced-model"
+	model := llm.ModelInfo{ID: id}
+	p := &mockProvider{name: "local", models: []llm.ModelInfo{model}}
+	s := NewSmartRouter(New().Register("local", p))
+	req := llm.CompletionRequest{Messages: []llm.Message{{Role: llm.RoleUser, Content: "test"}}, MaxTokens: 4000}
+	budget := (&RoutingContext{}).WithMaxCost(0.000000001)
+	if _, e := s.Route(ctx, req, budget); e == nil {
+		t.Fatal("未知价格不能通过显式预算")
+	}
+	unknown, err := s.Route(ctx, req, &RoutingContext{})
+	if err != nil || unknown.ModelInfo.PricingKnown || unknown.Scores.CostScore != 0 {
+		t.Fatal("未知价格误判免费", unknown, err)
+	}
+	s.RegisterProfile(id, &ModelProfile{InputCostPerMillion: 2, OutputCostPerMillion: 5})
+	if _, e := s.Route(ctx, req, budget); e == nil {
+		t.Fatal("档案价格被零值覆盖")
+	}
+	priced, e := s.Route(ctx, req, (&RoutingContext{}).WithMaxCost(1))
+	if e != nil || priced.EstimatedCost < 0.02 || !priced.ModelInfo.PricingKnown {
+		t.Fatal("未正确估算模型费用", priced, e)
+	}
+	// 调用后变更价格，历史仍使用本次决策的档案。
+	s.RegisterProfile(id, NewProfileBuilder(id, "local").WithCost(0, 0).Build())
+	resp := &llm.CompletionResponse{Usage: llm.Usage{PromptTokens: 100, CompletionTokens: 50}}
+	s.recordRouting(unknown, nil, true, 0, resp)
+	s.recordRouting(priced, nil, true, 0, resp)
+	s.recordRouting(priced, nil, true, 0, &llm.CompletionResponse{})
+	h := s.GetRoutingHistory()
+	if len(h) != 3 || h[2].ActualCostKnown || h[0].ActualCostKnown || !h[1].ActualCostKnown || h[1].ActualCost != 0.00045 || s.GetRoutingStats().AverageCost[id] != 0.00045 {
+		t.Fatal("费用档案发生漂移或未知价格稀释了均值", h)
+	}
+	if free, e := s.Route(ctx, req, budget); e != nil || !free.ModelInfo.PricingKnown || free.EstimatedCost != 0 {
+		t.Fatal("显式免费未被采信", e)
+	}
+}
+
+func TestLeastCostSkipsUnpricedModels(t *testing.T) {
+	r := New(WithStrategy(StrategyLeastCost))
+	add := func(name string, m llm.ModelInfo) {
+		m.ID = "same"
+		r.Register(name, &mockProvider{name: name, models: []llm.ModelInfo{m}})
+	}
+	add("unknown", llm.ModelInfo{})
+	add("priced", llm.ModelInfo{InputCost: 1, OutputCost: 2})
+	for _, model := range []string{"", "same"} {
+		p, e := r.selectProvider(llm.CompletionRequest{Model: model})
+		if e != nil || p.Name() != "priced" {
+			t.Fatal("未核定价格的模型被选为最低价", e)
+		}
+	}
+	add("free", llm.ModelInfo{PricingKnown: true})
+	if p, e := r.selectProvider(llm.CompletionRequest{Model: "same"}); e != nil || p.Name() != "free" {
+		t.Fatal("应选择已经确认的零价模型", e)
+	}
+}
+
+func TestLeastCostBuilderOrderAndExplicitMap(t *testing.T) {
+	unknown := &mockProvider{name: "unknown", models: []llm.ModelInfo{{ID: "same"}}}
+	priced := &mockProvider{name: "priced", models: []llm.ModelInfo{{ID: "same", InputCost: 1, OutputCost: 2}}}
+	request := llm.CompletionRequest{Model: "same"}
+	for _, builder := range []*Builder{
+		NewBuilder().Strategy(StrategyLeastCost).Add("unknown", unknown).Add("priced", priced),
+		NewBuilder().Add("unknown", unknown).Add("priced", priced).Strategy(StrategyLeastCost),
+	} {
+		if got, err := builder.Build().selectProvider(request); err != nil || got != priced {
+			t.Fatalf("注册顺序不应使未定价模型跳过比价，实际 %v，错误 %v", got, err)
+		}
+		if got, err := builder.MapModel("same", "unknown").Build().selectProvider(request); err != nil || got != unknown {
+			t.Fatalf("显式模型映射未保留，实际 %v，错误 %v", got, err)
+		}
+	}
+}

@@ -219,6 +219,10 @@ func (p *Provider) Models() []llm.ModelInfo {
 			OutputCost:  8.00,
 			Features:    []string{llm.FeatureVision, llm.FeatureStreaming},
 		},
+		// 下列型号按官方 ID 显式选择，未填写的价格和上限表示未核定。
+		{ID: "qwen4-max", Name: "Qwen4 Max", MaxTokens: 1000000, Features: []string{llm.FeatureStreaming}},
+		{ID: "qwen3.7-plus", Name: "Qwen3.7 Plus", MaxTokens: 1000000, Features: []string{llm.FeatureStreaming}},
+		{ID: "qwen3.8-flash", Name: "Qwen3.8 Flash", MaxTokens: 1000000, Features: []string{llm.FeatureStreaming}},
 	}
 }
 

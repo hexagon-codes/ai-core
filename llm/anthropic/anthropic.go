@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultBaseURL   = "https://api.anthropic.com/v1"
-	defaultModel     = "claude-sonnet-4-20250514"
+	defaultModel     = "claude-sonnet-5-6"
 	anthropicVersion = "2023-06-01"
 )
 
@@ -204,52 +204,11 @@ func (p *Provider) Stream(ctx context.Context, req llm.CompletionRequest) (*stre
 
 // Models 返回可用模型列表
 func (p *Provider) Models() []llm.ModelInfo {
+	// 只列当前官方入口支持的型号；定价由已核实的路由档案提供。
 	return []llm.ModelInfo{
-		{
-			ID:          "claude-opus-4-20250514",
-			Name:        "Claude Opus 4",
-			Description: "Most capable Claude model for complex tasks",
-			MaxTokens:   200000,
-			InputCost:   15.00,
-			OutputCost:  75.00,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "claude-sonnet-4-20250514",
-			Name:        "Claude Sonnet 4",
-			Description: "Best balance of intelligence and speed",
-			MaxTokens:   200000,
-			InputCost:   3.00,
-			OutputCost:  15.00,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "claude-3-5-sonnet-20241022",
-			Name:        "Claude 3.5 Sonnet",
-			Description: "High performance with improved speed",
-			MaxTokens:   200000,
-			InputCost:   3.00,
-			OutputCost:  15.00,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "claude-3-5-haiku-20241022",
-			Name:        "Claude 3.5 Haiku",
-			Description: "Fast and cost-effective",
-			MaxTokens:   200000,
-			InputCost:   0.80,
-			OutputCost:  4.00,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
-		{
-			ID:          "claude-3-opus-20240229",
-			Name:        "Claude 3 Opus",
-			Description: "Previous generation flagship model",
-			MaxTokens:   200000,
-			InputCost:   15.00,
-			OutputCost:  75.00,
-			Features:    []string{llm.FeatureVision, llm.FeatureFunctions, llm.FeatureJSON, llm.FeatureStreaming},
-		},
+		{ID: defaultModel, Name: "Claude Sonnet 5.6", MaxTokens: 1000000, Features: []string{llm.FeatureStreaming, llm.FeatureVision, llm.FeatureFunctions}},
+		{ID: "claude-opus-5-6", Name: "Claude Opus 5.6", MaxTokens: 1000000, Features: []string{llm.FeatureStreaming, llm.FeatureVision, llm.FeatureFunctions}},
+		{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", MaxTokens: 1000000, Features: []string{llm.FeatureStreaming, llm.FeatureVision, llm.FeatureFunctions}},
 	}
 }
 

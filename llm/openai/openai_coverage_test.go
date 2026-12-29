@@ -52,8 +52,20 @@ func TestName(t *testing.T) {
 
 func TestModels(t *testing.T) {
 	models := New("k").Models()
-	if len(models) != 5 {
-		t.Fatalf("应有 5 个模型, got %d", len(models))
+	if len(models) != 9 {
+		t.Fatalf("应有 9 个模型, got %d", len(models))
+	}
+	for _, id := range []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"} {
+		found := false
+		for _, row := range models {
+			if row.ID == id && row.Name != "" && row.HasFeature(llm.FeatureStreaming) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("缺少流式型号 %s", id)
+		}
 	}
 	if models[0].ID != "gpt-4o" || models[0].MaxTokens != 128000 {
 		t.Fatalf("首个模型字段错误: %+v", models[0])

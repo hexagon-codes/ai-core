@@ -19,13 +19,14 @@ const defaultBaseURL = "https://api.openai.com/v1"
 
 // ModelSpec describes one OpenAI-compatible model exposed by a provider.
 type ModelSpec struct {
-	ID          string
-	Name        string
-	Description string
-	MaxTokens   int
-	InputCost   float64
-	OutputCost  float64
-	Features    []string
+	ID           string
+	Name         string
+	Description  string
+	MaxTokens    int
+	InputCost    float64
+	OutputCost   float64
+	PricingKnown bool // 显式零价也可用于预算判断。
+	Features     []string
 }
 
 // Profile captures a known OpenAI-compatible provider endpoint and model set.
@@ -235,13 +236,14 @@ func (p *Provider) Models() []llm.ModelInfo {
 	out := make([]llm.ModelInfo, 0, len(p.models))
 	for _, m := range p.models {
 		out = append(out, llm.ModelInfo{
-			ID:          m.ID,
-			Name:        firstNonEmpty(m.Name, m.ID),
-			Description: m.Description,
-			MaxTokens:   m.MaxTokens,
-			InputCost:   m.InputCost,
-			OutputCost:  m.OutputCost,
-			Features:    append([]string(nil), m.Features...),
+			ID:           m.ID,
+			Name:         firstNonEmpty(m.Name, m.ID),
+			Description:  m.Description,
+			MaxTokens:    m.MaxTokens,
+			InputCost:    m.InputCost,
+			OutputCost:   m.OutputCost,
+			PricingKnown: m.PricingKnown,
+			Features:     append([]string(nil), m.Features...),
 		})
 	}
 	return out

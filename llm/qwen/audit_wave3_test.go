@@ -96,11 +96,23 @@ func TestNew_EnvFallback(t *testing.T) {
 	})
 }
 
-// TestModels 验证 Models 返回 6 个模型且关键字段非空。
+// TestModels 验证 Models 返回 9 个模型且关键字段非空。
 func TestModels(t *testing.T) {
 	models := New("k").Models()
-	if len(models) != 6 {
-		t.Fatalf("Models 数量 = %d, 期望 6", len(models))
+	if len(models) != 9 {
+		t.Fatalf("Models 数量 = %d, 期望 9", len(models))
+	}
+	for _, id := range []string{"qwen4-max", "qwen3.7-plus", "qwen3.8-flash"} {
+		found := false
+		for _, row := range models {
+			if row.ID == id && row.Name != "" && row.HasFeature(llm.FeatureStreaming) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("缺少流式型号 %s", id)
+		}
 	}
 	ids := map[string]bool{}
 	for _, m := range models {

@@ -274,6 +274,11 @@ func (p *Provider) Models() []llm.ModelInfo {
 			OutputCost:  4.40,
 			Features:    []string{llm.FeatureStreaming},
 		},
+		// 下列型号按官方 ID 显式选择，未填写的价格和上限表示未核定。
+		{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", MaxTokens: 1050000, Features: []string{llm.FeatureStreaming}},
+		{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol", MaxTokens: 1050000, Features: []string{llm.FeatureStreaming}},
+		{ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", Features: []string{llm.FeatureStreaming}},
+		{ID: "gpt-6-luna", Name: "GPT-6 Luna", MaxTokens: 1050000, Features: []string{llm.FeatureStreaming}},
 	}
 }
 
